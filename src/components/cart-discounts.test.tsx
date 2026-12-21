@@ -84,14 +84,14 @@ const setRewardRedemptionId = vi.fn();
 let redeemCalls: Array<{ path: string; key: string | null }> = [];
 
 function loyaltyFetch(options: {
-  dashboardBody: unknown;
+  dashboardBody?: unknown;
   vouchers?: unknown[];
   redeemBody?: unknown;
   redeemStatus?: number;
   dashboardRejects?: boolean;
   catalog?: unknown[];
 }) {
-  return vi.fn(async (path: string, init?: RequestInit) => {
+  const fn = vi.fn(async (path: string, init?: RequestInit) => {
     if (path.includes("/loyalty/dashboard")) {
       if (options.dashboardRejects) throw new TenantApiError(500, { "Loyalty.Unavailable": "boom" });
       return json(options.dashboardBody);
@@ -115,9 +115,13 @@ function loyaltyFetch(options: {
     }
     return json({});
   });
+  // The dashboard itself now comes from the app's shared source; carry its body there
+  (fn as unknown as { dashboardBody?: unknown }).dashboardBody = options.dashboardBody;
+  return fn;
 }
 
 function context(over: Record<string, unknown> = {}) {
+  const carried = (over.authFetch as { dashboardBody?: unknown } | undefined)?.dashboardBody;
   Object.assign(ctx, {
     t: (text: string, vars?: Record<string, string | number>) =>
       Object.entries(vars ?? {}).reduce(
@@ -137,6 +141,9 @@ function context(over: Record<string, unknown> = {}) {
     sessionStatus: "active",
     customer: { customerId: "c1" },
     authFetch: loyaltyFetch({ dashboardBody: dashboard() }),
+    loyaltyDashboard: carried === undefined ? dashboard() : carried,
+    loyaltyDashboardFailed: false,
+    refreshLoyalty: vi.fn(async () => {}),
     rewardRedemptionId: null,
     setRewardRedemptionId,
     checkoutTotals: {
@@ -164,11 +171,9 @@ describe("CartDiscounts — using points from the cart", () => {
 
   it("never offers a reward the balance cannot cover, and names the shortfall", async () => {
     context({
-      authFetch: loyaltyFetch({
-        dashboardBody: dashboard({
-          currentPointsBalance: 340,
-          rewards: [reward({ pointsCost: 600, pointsNeeded: 260, isUnlocked: true })],
-        }),
+      loyaltyDashboard: dashboard({
+        currentPointsBalance: 340,
+        rewards: [reward({ pointsCost: 600, pointsNeeded: 260, isUnlocked: true })],
       }),
     });
     render(<CartDiscounts />);
@@ -179,40 +184,37 @@ describe("CartDiscounts — using points from the cart", () => {
     expect(use).toBeDisabled();
   });
 
-  it("updates to the disabled shortfall row when the dashboard lands after the cart mounts", async () => {
-    let release: (value: Response) => void = () => {};
-    const slow = new Promise<Response>((resolve) => {
-      release = resolve;
-    });
-    const fetch = vi.fn(async (path: string) => {
-      if (path.includes("/loyalty/dashboard")) return slow;
-      if (path.includes("/loyalty/redemptions")) return json([]);
-      return json({ items: [], hasMore: false, nextCursor: null });
-    });
-    context({ authFetch: fetch });
-    render(<CartDiscounts />);
-
-    // Nothing is offered while the balance is unknown
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
+  it("updates to the disabled shortfall row when the shared balance lands after the cart mounts", async () => {
+    context({ loyaltyDashboard: null, loyaltyDashboardFailed: true });
+    const { rerender } = render(<CartDiscounts />);
     expect(screen.queryByRole("button", { name: "استخدام" })).not.toBeInTheDocument();
 
-    release(
-      json(
-        dashboard({
-          currentPointsBalance: 340,
-          rewards: [reward({ pointsCost: 600, pointsNeeded: 260, isUnlocked: true })],
-        }),
-      ),
-    );
+    Object.assign(ctx, {
+      loyaltyDashboard: dashboard({
+        currentPointsBalance: 340,
+        rewards: [reward({ pointsCost: 600, pointsNeeded: 260, isUnlocked: true })],
+      }),
+      loyaltyDashboardFailed: false,
+    });
+    rerender(<CartDiscounts />);
 
     expect(await screen.findByText(/ناقصك 260 نقطة/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "استخدام" })).toBeDisabled();
   });
 
+  it("offers a retry when the shared balance is unknown", async () => {
+    const refresh = vi.fn(async () => {});
+    context({ loyaltyDashboard: null, loyaltyDashboardFailed: true, refreshLoyalty: refresh });
+    const user = userEvent.setup();
+    render(<CartDiscounts />);
+
+    expect(await screen.findByText(/مش قادرين نجيب نقاطك دلوقتي/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "جرّب تاني" }));
+    expect(refresh).toHaveBeenCalled();
+  });
+
   it("treats an unknown balance as unusable instead of assuming it is enough", async () => {
-    context({
-      authFetch: loyaltyFetch({ dashboardBody: dashboard(), dashboardRejects: true }),
-    });
+    context({ loyaltyDashboard: null, loyaltyDashboardFailed: true });
     render(<CartDiscounts />);
 
     expect(await screen.findByText(/مش قادرين نجيب نقاطك دلوقتي/)).toBeInTheDocument();
@@ -223,11 +225,9 @@ describe("CartDiscounts — using points from the cart", () => {
   it("does not fire a redeem when the balance cannot cover it", async () => {
     const user = userEvent.setup();
     context({
-      authFetch: loyaltyFetch({
-        dashboardBody: dashboard({
-          currentPointsBalance: 340,
-          rewards: [reward({ pointsCost: 600, pointsNeeded: 260, isUnlocked: true })],
-        }),
+      loyaltyDashboard: dashboard({
+        currentPointsBalance: 340,
+        rewards: [reward({ pointsCost: 600, pointsNeeded: 260, isUnlocked: true })],
       }),
     });
     render(<CartDiscounts />);
@@ -246,7 +246,7 @@ describe("CartDiscounts — using points from the cart", () => {
     await waitFor(() => expect(redeemCalls).toHaveLength(1));
     expect(redeemCalls[0].path).toContain("/loyalty/rewards/reward-1/redeem");
     expect(redeemCalls[0].key).toBeTruthy();
-    await waitFor(() => expect(setRewardRedemptionId).toHaveBeenCalledWith("redemption-new"));
+    await waitFor(() => expect(setRewardRedemptionId).toHaveBeenCalledWith("redemption-new", expect.anything()));
   });
 
   it("shows the real gap instead of a dead offer when the balance is below the reward", async () => {
@@ -361,9 +361,7 @@ describe("CartDiscounts — using points from the cart", () => {
   });
 
   it("says the points could not be loaded instead of hiding the row when the dashboard call fails", async () => {
-    context({
-      authFetch: loyaltyFetch({ dashboardBody: null, dashboardRejects: true }),
-    });
+    context({ loyaltyDashboard: null, loyaltyDashboardFailed: true });
     render(<CartDiscounts />);
 
     expect(

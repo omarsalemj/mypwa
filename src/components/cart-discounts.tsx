@@ -80,6 +80,9 @@ export function CartDiscounts() {
     clearCoupon,
     subtotal,
     loyaltyEnabled,
+    loyaltyDashboard,
+    loyaltyDashboardFailed,
+    refreshLoyalty,
     loggedIn,
     sessionStatus,
     customer,
@@ -93,63 +96,61 @@ export function CartDiscounts() {
   const [checking, setChecking] = useState(false);
   const [vouchers, setVouchers] = useState<Redemption[]>([]);
   const [rewardsList, setRewardsList] = useState<RewardCard[]>([]);
-  const [dashboard, setDashboard] = useState<LoyaltyDashboard | null>(null);
-  const [dashboardFailed, setDashboardFailed] = useState(false);
   const [loyaltyError, setLoyaltyError] = useState("");
   const [redeeming, setRedeeming] = useState(false);
-  const [retryTick, setRetryTick] = useState(0);
-  // One load per customer, not one per render: authFetch changes identity, and
-  // without this guard every render cancelled the in-flight dashboard request.
-  const loadedFor = useRef<string | null>(null);
 
   const active = loyaltyEnabled && loggedIn;
   const sessionReady = authTransport() !== "live" || sessionStatus === "active";
   const fulfilment = mode === "delivery" ? "delivery" : "pickup";
 
-  // The program's own numbers: balance, minimum, conversion, stacking rule
+  // The balance is the app's shared loyalty dashboard, not this page's own fetch:
+  // one good load serves the profile, the hub and the cart alike.
+  const dashboard = loyaltyDashboard;
+  const dashboardFailed = loyaltyDashboardFailed;
+
+  // Vouchers are the cart's own business: only this row lists claimed ones
   useEffect(() => {
     if (!active) {
       setVouchers([]);
       setRewardsList([]);
-      setDashboard(null);
-      setDashboardFailed(false);
       setLoyaltyError("");
       return;
     }
     if (!sessionReady) return;
-    const key = `${customer?.customerId ?? "anon"}:${retryTick}`;
-    if (loadedFor.current === key) return;
-    loadedFor.current = key;
     let stale = false;
-    setDashboardFailed(false);
-    Promise.allSettled([
-      loyaltyApi.redemptions(authFetch, "Available"),
-      loyaltyApi.dashboard(authFetch),
-    ]).then(async ([vouchersRes, dashRes]) => {
-      if (stale) return;
-      const loadedVouchers = vouchersRes.status === "fulfilled" ? vouchersRes.value : [];
-      const loadedDash = dashRes.status === "fulfilled" ? dashRes.value : null;
-      setVouchers(loadedVouchers);
-      setDashboard(loadedDash);
-      const failedNow = dashRes.status === "rejected" || !loadedDash;
-      setDashboardFailed(failedNow);
-      // A failed load may retry when the session settles
-      if (failedNow) loadedFor.current = null;
-      if (loadedDash?.rewards && loadedDash.rewards.length > 0) {
-        setRewardsList(loadedDash.rewards);
-      } else {
-        try {
-          const catalog = await loyaltyApi.rewards(authFetch);
-          if (!stale) setRewardsList(catalog.items ?? []);
-        } catch {
-          if (!stale) setRewardsList([]);
-        }
-      }
-    });
+    loyaltyApi
+      .redemptions(authFetch, "Available")
+      .then((list) => {
+        if (!stale) setVouchers(list);
+      })
+      .catch(() => {
+        if (!stale) setVouchers([]);
+      });
     return () => {
       stale = true;
     };
-  }, [active, sessionReady, customer?.customerId, authFetch, retryTick]);
+  }, [active, sessionReady, authFetch]);
+
+  // Rewards come from the dashboard's own catalog, with the public catalog as fallback
+  useEffect(() => {
+    if (!active || !sessionReady) return;
+    if (dashboard?.rewards && dashboard.rewards.length > 0) {
+      setRewardsList(dashboard.rewards);
+      return;
+    }
+    let stale = false;
+    loyaltyApi
+      .rewards(authFetch)
+      .then((catalog) => {
+        if (!stale) setRewardsList(catalog.items ?? []);
+      })
+      .catch(() => {
+        if (!stale) setRewardsList([]);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [active, sessionReady, authFetch, dashboard]);
 
   const cartItems = useMemo(
     () =>
@@ -300,7 +301,7 @@ export function CartDiscounts() {
         setLoyaltyError(check.reason);
         return;
       }
-      setRewardRedemptionId(usableVoucher.id);
+      setRewardRedemptionId(usableVoucher.id, usableVoucher);
       return;
     }
 
@@ -323,15 +324,9 @@ export function CartDiscounts() {
           res.redemption,
           ...prev.filter((item) => item.id !== res.redemption.id),
         ]);
-        setDashboard((prev) =>
-          prev
-            ? {
-                ...prev,
-                currentPointsBalance: res.remainingPointsBalance,
-              }
-            : prev,
-        );
-        setRewardRedemptionId(res.redemption.id);
+        // Every surface reads the same source, so refresh it once after the spend
+        await refreshLoyalty();
+        setRewardRedemptionId(res.redemption.id, res.redemption);
       } catch (err) {
         setLoyaltyError(loyaltyErrorMessage(err));
       } finally {
@@ -340,9 +335,13 @@ export function CartDiscounts() {
     }
   };
 
-  const suggestedSpec =
-    selected ?? usableVoucher ?? unlockedReward ?? blockedUnlockedReward ?? lockedReward;
-  const isDisabled = Boolean(blockedUnlockedReward || lockedReward);
+  // A balance we could not load outranks every suggestion: an unknown balance must
+  // never render as a normal offer with a dead button.
+  const balanceUnknown = active && dashboardFailed;
+  const suggestedSpec = balanceUnknown
+    ? null
+    : selected ?? usableVoucher ?? unlockedReward ?? blockedUnlockedReward ?? lockedReward;
+  const isDisabled = Boolean(blockedUnlockedReward || lockedReward || balance == null);
   const rewardPointsCost = usableVoucher
     ? usableVoucher.pointsSpent
     : (unlockedReward ?? blockedUnlockedReward ?? lockedReward)?.pointsCost ?? 0;
@@ -400,15 +399,12 @@ export function CartDiscounts() {
           <p className="rounded-2xl border border-gold/25 bg-cream-50 px-3.5 py-2.5 text-[12px] font-semibold text-muted">
             {t("ما ينفعش تستخدم نقاط مع كود خصم في نفس الطلب")}
           </p>
-        ) : active && !suggestedSpec && dashboardFailed ? (
+        ) : balanceUnknown ? (
           <div className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-cream-50 px-3.5 py-2.5 text-[12px] font-semibold text-muted">
             <span>{t("مش قادرين نجيب نقاطك دلوقتي، جرّب تحدّث الصفحة")}</span>
             <button
               type="button"
-              onClick={() => {
-                loadedFor.current = null;
-                setRetryTick((tick) => tick + 1);
-              }}
+              onClick={() => void refreshLoyalty()}
               className="shrink-0 rounded-xl bg-white px-3 py-1.5 text-[11px] font-extrabold text-brand shadow-soft"
             >
               {t("جرّب تاني")}
@@ -484,7 +480,11 @@ export function CartDiscounts() {
                   type="button"
                   onClick={handleUseLoyalty}
                   disabled={redeeming || isDisabled}
-                  className="shrink-0 rounded-xl bg-gold px-4 py-2 text-[11px] font-extrabold text-cocoa transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                  className={`shrink-0 rounded-xl px-4 py-2 text-[11px] font-extrabold transition ${
+                    isDisabled
+                      ? "cursor-not-allowed border border-line bg-cream-100 text-muted"
+                      : "bg-gold text-cocoa hover:opacity-90"
+                  }`}
                 >
                   {redeeming ? t("جاري الاستبدال…") : t("استخدام")}
                 </button>

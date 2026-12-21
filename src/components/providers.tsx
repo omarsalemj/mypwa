@@ -50,7 +50,7 @@ import {
   type RestaurantBranding,
 } from "@/lib/api";
 import { menuApi, menuProduct, TenantApiError } from "@/lib/tenant-menu";
-import { loyaltyErrorMessage, loyaltyErrorKey, type Redemption } from "@/lib/loyalty";
+import { loyaltyApi, loyaltyErrorMessage, loyaltyErrorKey, type LoyaltyDashboard, type Redemption } from "@/lib/loyalty";
 import { pendingReferralCode, captureReferralFromUrl, clearPendingReferral } from "@/lib/referral";
 import {
   couponApi,
@@ -186,6 +186,10 @@ type AppContextValue = {
   clearCoupon: () => void;
   /** Loyalty opt-in gate from branding; false hides every loyalty surface. */
   loyaltyEnabled: boolean;
+  /** One dashboard for every surface: profile, hub and cart read the same balance. */
+  loyaltyDashboard: LoyaltyDashboard | null;
+  loyaltyDashboardFailed: boolean;
+  refreshLoyalty: () => Promise<void>;
   // The claimed voucher (redemption id, not reward id) sent with the order
   rewardRedemptionId: string | null;
   setRewardRedemptionId: (id: string | null, voucher?: Redemption | null) => void;
@@ -780,6 +784,10 @@ export function AppProvider({
     },
     [],
   );
+  const [loyaltyDashboard, setLoyaltyDashboard] = useState<LoyaltyDashboard | null>(null);
+  const [loyaltyDashboardFailed, setLoyaltyDashboardFailed] = useState(false);
+  const loyaltyLoadedFor = useRef<string | null>(null);
+  const loyaltyAutoRetried = useRef(false);
   const [coupon, setCoupon, couponReady] = usePersistentState<string | null>(
     storageKeys.coupon,
     null,
@@ -1221,6 +1229,42 @@ export function AppProvider({
     return current?.accessToken ?? null;
   }, [refreshNow, expireSession]);
 
+  // One loyalty dashboard for the whole app: it loads once the session is active and
+  // every surface reads the same balance instead of each page fetching its own.
+  const refreshLoyalty = useCallback(async () => {
+    if (!loyaltyEnabled) {
+      setLoyaltyDashboard(null);
+      setLoyaltyDashboardFailed(false);
+      return;
+    }
+    try {
+      const data = await loyaltyApi.dashboard(authFetch);
+      setLoyaltyDashboard(data ?? null);
+      // An empty body means the tenant has not attached a program yet, not that we failed
+      setLoyaltyDashboardFailed(!data);
+    } catch {
+      setLoyaltyDashboard(null);
+      setLoyaltyDashboardFailed(true);
+    }
+  }, [authFetch, loyaltyEnabled]);
+
+  useEffect(() => {
+    if (!ready || authTransport() !== "live" || !customer || sessionStatus !== "active") return;
+    const key = customer.customerId;
+    if (loyaltyLoadedFor.current === key) return;
+    loyaltyLoadedFor.current = key;
+    void refreshLoyalty().then(() => {
+      // A 204 can arrive while the tenant is still attaching: one retry, then leave it unknown
+      if (!loyaltyAutoRetried.current) {
+        loyaltyAutoRetried.current = true;
+        setTimeout(() => {
+          loyaltyLoadedFor.current = null;
+          void refreshLoyalty();
+        }, 1200);
+      }
+    });
+  }, [ready, customer, sessionStatus, refreshLoyalty]);
+
   // Customer addresses belong to the API, not to this device
   useEffect(() => {
     if (
@@ -1492,6 +1536,9 @@ export function AppProvider({
       applyGrant,
       customer,
       loyaltyEnabled,
+      loyaltyDashboard,
+      loyaltyDashboardFailed,
+      refreshLoyalty,
       profile.email,
       refreshNow,
       setCustomer,
@@ -2235,6 +2282,9 @@ export function AppProvider({
       applyCoupon,
       clearCoupon,
       loyaltyEnabled,
+      loyaltyDashboard,
+      loyaltyDashboardFailed,
+      refreshLoyalty,
       rewardRedemptionId,
       setRewardRedemptionId,
       orderNote,

@@ -15,12 +15,14 @@ import {
 export function LoyaltyCheckout({ delivery }: { delivery: boolean }) {
   const {
     authFetch, loyaltyEnabled, loggedIn, lang, t, subtotal, lines, productById, coupon, couponDiscount,
-    deliveryFee, rewardRedemptionId, setRewardRedemptionId,
+    deliveryFee, rewardRedemptionId, setRewardRedemptionId, loyaltyDashboard, loyaltyDashboardFailed,
   } = useApp();
   const [preview, setPreview] = useState<CartPointsPreview | null>(null);
   const [vouchers, setVouchers] = useState<Redemption[]>([]);
-  const [allowStacking, setAllowStacking] = useState(false);
-  const [dashboardLoaded, setDashboardLoaded] = useState(false);
+  // Production gates the voucher reconciliation on a loaded dashboard; the shared
+  // source is that dashboard now, so the flag is derived from it rather than fetched.
+  const allowStacking = loyaltyDashboard?.allowStackingWithCoupons === true;
+  const dashboardLoaded = loyaltyDashboard !== null || loyaltyDashboardFailed;
   const active = loyaltyEnabled && loggedIn && subtotal > 0;
 
   // The estimate is debounced: typing in the cart must not fire a request per tap
@@ -39,16 +41,8 @@ export function LoyaltyCheckout({ delivery }: { delivery: boolean }) {
   useEffect(() => {
     if (!active) return;
     let stale = false;
-    setDashboardLoaded(false);
     loyaltyApi.redemptions(authFetch, "Available").then((list) => { if (!stale) setVouchers(list); }).catch(() => { if (!stale) setVouchers([]); });
-    loyaltyApi.dashboard(authFetch).then((d) => {
-      if (!stale) {
-        setAllowStacking(d.allowStackingWithCoupons === true);
-        setDashboardLoaded(true);
-      }
-    }).catch(() => {
-      if (!stale) setDashboardLoaded(true);
-    });
+
     return () => { stale = true; };
   }, [active, authFetch]);
 

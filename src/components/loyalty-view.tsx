@@ -144,9 +144,10 @@ export function LoyaltyView() {
     setLoading(true);
     try {
       const data = await loyaltyApi.dashboard(authFetch);
-      setDashboard(data);
-      setRewards(data.rewards ?? []);
-      setFailed(false);
+      setDashboard(data ?? null);
+      setRewards(data?.rewards ?? []);
+      // No body means the balance is unknown, not that the page failed to load
+      setFailed(!data);
     } catch {
       setFailed(true);
     } finally {

@@ -174,8 +174,17 @@ function pageSize(value: number | undefined): number {
 }
 
 export const loyaltyApi = {
-  dashboard: (authFetch: AuthFetch) =>
-    tenantRequest<LoyaltyDashboard>("/api/v1/loyalty/dashboard", undefined, authFetch),
+  // 204 No Content means the tenant answered without a program body: treat it as
+  // "not available yet" so the caller shows the unknown-balance state and retries,
+  // instead of surfacing it as a hard failure.
+  dashboard: async (authFetch: AuthFetch) => {
+    try {
+      return await tenantRequest<LoyaltyDashboard>("/api/v1/loyalty/dashboard", undefined, authFetch);
+    } catch (error) {
+      if (error instanceof TenantApiError && error.status === 204) return null;
+      throw error;
+    }
+  },
 
   rewards: (authFetch: AuthFetch, cursor?: string | null, size?: number) => {
     const params = new URLSearchParams({ pageSize: String(pageSize(size)) });
