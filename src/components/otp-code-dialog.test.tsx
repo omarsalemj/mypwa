@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { OtpCodeDialog } from "@/components/otp-code-dialog";
@@ -84,13 +84,26 @@ describe("OtpCodeDialog", () => {
     expect(within(dialog).getByText("اتُبعت عن طريق رسالة SMS")).toBeInTheDocument();
   });
 
-  it("counts the code down when the backend gave a lifetime", async () => {
-    const { dialog } = renderDialog({ expiresInSeconds: 120 });
+  it("counts the code down when the backend gave a lifetime", () => {
+    vi.useFakeTimers();
+    try {
+      const { dialog } = renderDialog({ expiresInSeconds: 120 });
 
-    expect(within(dialog).getByText(/الكود صالح 120 ثانية/)).toBeInTheDocument();
-    await waitFor(() => expect(within(dialog).getByText(/الكود صالح 11[89] ثانية/)).toBeInTheDocument(), {
-      timeout: 3000,
-    });
+      expect(within(dialog).getByText("الكود صالح 120 ثانية")).toBeInTheDocument();
+
+      // The dialog ticks on its own second, so the test owns the clock
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(within(dialog).getByText("الكود صالح 119 ثانية")).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(within(dialog).getByText("الكود صالح 118 ثانية")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("falls back to paste guidance without a lifetime", () => {

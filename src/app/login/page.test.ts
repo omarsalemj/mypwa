@@ -7,7 +7,6 @@ describe("login page query string", () => {
   it("keeps an in-app destination", () => {
     expect(loginViewParams({ next: "/checkout/payment?method=cash" })).toEqual({
       next: "/checkout/payment?method=cash",
-      mode: "Login",
     });
   });
 
@@ -27,11 +26,8 @@ describe("login page query string", () => {
     expect(loginViewParams({}).next).toBe(DEFAULT_AUTH_REDIRECT);
   });
 
-  it("opens the registration door only for ?mode=register", () => {
-    expect(loginViewParams({ mode: "register" }).mode).toBe("Registration");
-    expect(loginViewParams({ mode: ["register", "other"] }).mode).toBe("Registration");
-    expect(loginViewParams({ mode: "login" }).mode).toBe("Login");
-    expect(loginViewParams({ mode: "" }).mode).toBe("Login");
-    expect(loginViewParams({}).mode).toBe("Login");
+  it("carries no registration mode: the tenant's nextStep picks that screen", () => {
+    // A new number is routed by the verify response, not by the query string
+    expect(loginViewParams({ next: "/cart" })).toEqual({ next: "/cart" });
   });
 });

@@ -31,42 +31,23 @@ type ListRow = ActionTile & { hint: string; tint: string };
 // The account screen: the customer's own numbers at the top, then the doors out of it
 export function ProfileView() {
   const {
-    authFetch,
     branding,
     favorites,
     lang,
-    loggedIn,
-    logout,
     loyaltyEnabled,
+    loyaltyDashboard,
     orders,
     profile,
     t,
+    logout,
   } = useApp();
   const router = useRouter();
   const storeName = brandingName(branding, lang);
   const logo = safeImageUrl(branding?.logoUrl);
 
-  // The points figure is the loyalty program's own balance, never a local counter
-  const [dashboard, setDashboard] = useState<LoyaltyDashboard | null>(null);
-  useEffect(() => {
-    if (!loyaltyEnabled || !loggedIn) {
-      setDashboard(null);
-      return;
-    }
-    let stale = false;
-    loyaltyApi
-      .dashboard(authFetch)
-      .then((data) => {
-        if (!stale) setDashboard(data);
-      })
-      .catch(() => {
-        if (!stale) setDashboard(null);
-      });
-    return () => {
-      stale = true;
-    };
-  }, [authFetch, loggedIn, loyaltyEnabled]);
-
+  // The points figure is the shared loyalty dashboard's own balance, never a
+  // second copy fetched here and never a local counter
+  const dashboard: LoyaltyDashboard | null = loyaltyEnabled ? loyaltyDashboard : null;
   const tier = dashboard?.tier?.currentTier ?? null;
   const tierName = tier ? localized(lang, tier.nameAr, tier.nameEn) : "";
   // A feature that is off shows a dash rather than a number it cannot stand behind
@@ -81,22 +62,22 @@ export function ProfileView() {
   const actions: ActionTile[] = [
     ...(loyaltyEnabled ? [{ label: "المكافآت والنقاط", href: "/loyalty", icon: Coins }] : []),
     { label: "المفضلة", href: "/favorites", icon: Heart },
+    { label: "طلباتي", href: "/orders", icon: ShoppingBag },
+    { label: "العناوين", href: "/addresses", icon: MapPinned },
   ];
 
   const rows: ListRow[] = [
-    { label: "العناوين", hint: "إدارة عناوين التوصيل", href: "/addresses", icon: MapPinned, tint: "bg-brand-soft text-brand" },
-    { label: "طلباتي", hint: "متابعة الطلبات السابقة", href: "/orders", icon: ShoppingBag, tint: "bg-gold/15 text-gold" },
     { label: "الدعم والمساعدة", hint: "تواصل معنا عند الحاجة", href: "/help", icon: CircleHelp, tint: "bg-cream-100 text-ink" },
     { label: "الاعدادات", hint: "اللغة، الإشعارات والمزيد", href: "/settings", icon: Settings2, tint: "bg-brand-soft text-brand" },
   ];
 
   return (
-    <div className="pb-8">
+    <div className="pb-24 lg:pb-10">
       <div className="shell">
         <h1 className="mb-7 hidden text-[32px] font-extrabold lg:block">{t("الملف الشخصي")}</h1>
 
         <div className="mx-auto max-w-[640px] space-y-4">
-          <section className="motion-rise relative overflow-hidden rounded-[2rem] bg-[linear-gradient(155deg,var(--color-brand)_0%,var(--color-brand-dark)_100%)] px-5 pb-7 pt-8 text-brand-contrast shadow-pop lg:px-10 lg:pb-9 lg:pt-10">
+          <section className="-mx-4 motion-rise relative overflow-hidden rounded-none bg-[linear-gradient(155deg,var(--color-brand)_0%,var(--color-brand-dark)_100%)] px-5 pb-7 pt-9 text-brand-contrast shadow-pop lg:mx-0 lg:rounded-[2rem] lg:px-10 lg:pb-9 lg:pt-10">
             <span className="pointer-events-none absolute -start-10 -top-16 size-44 rounded-full bg-white/10" />
             <span className="pointer-events-none absolute -end-8 bottom-2 size-32 rounded-full bg-white/10" />
 
@@ -136,22 +117,22 @@ export function ProfileView() {
             </div>
           </section>
 
-          <section dir="ltr" className="motion-stagger card grid grid-cols-3 divide-x divide-line px-2 py-5">
+          <section className="motion-stagger grid grid-cols-3 gap-2.5">
             {stats.map((stat) => {
               const Icon = stat.icon;
               return (
-                <div key={stat.key} className="flex flex-col items-center gap-1.5 px-2">
+                <div key={stat.key} className="card flex flex-col items-center gap-1.5 px-2 py-4">
                   <span className={`grid size-10 place-items-center rounded-full ${stat.tile}`}>
                     <Icon className="size-[18px]" strokeWidth={2} />
                   </span>
-                  <span className="text-lg font-extrabold">{stat.value}</span>
-                  <span className="text-[11px] text-muted">{t(stat.label)}</span>
+                  <span className="text-xl font-extrabold">{stat.value}</span>
+                  <span className="text-[11px] font-semibold text-muted">{t(stat.label)}</span>
                 </div>
               );
             })}
           </section>
 
-          <div className={`motion-stagger grid gap-3 ${actions.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
+          <div className={`motion-stagger grid gap-2.5 ${actions.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
             {actions.map((action) => {
               const Icon = action.icon;
               return (

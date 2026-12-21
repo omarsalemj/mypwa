@@ -7,6 +7,7 @@ import { LoginView } from "@/components/login-view";
 import { seedProfile, useApp } from "@/components/providers";
 import { useCustomerSession } from "@/hooks/use-customer-session";
 import { MOCK_TEST_PHONES, authMock } from "@/lib/auth-mock";
+import { rememberLocalCustomer } from "@/lib/local-customers";
 import { orders as seedOrders, seedCart, seedFavorites } from "@/lib/data";
 import { localAccount, rememberLocalAccount } from "@/lib/local-accounts";
 import { localCustomer } from "@/lib/local-customers";
@@ -66,7 +67,7 @@ type Call = {
   body: string | null;
 };
 
-const PHONE = MOCK_TEST_PHONES.newCustomer;
+const PHONE = MOCK_TEST_PHONES.returning;
 const NAME = "مينا جويدي";
 
 // An authenticated call needs an answer; what is under test is how it was asked
@@ -150,7 +151,7 @@ function Flow({ mode = "Registration" }: { mode?: "Login" | "Registration" }) {
   return (
     <SiteChrome>
       {pathname === "/login" ? (
-        <LoginView next="/profile" mode={mode} />
+        <LoginView next="/profile" />
       ) : (
         <FlowProbe />
       )}
@@ -224,7 +225,7 @@ afterEach(() => {
 });
 
 describe("the OTP login journey, in mock mode", () => {
-  it("registers, lands on the protected page, refreshes silently and logs out", async () => {
+  it("signs in, lands on the protected page, refreshes silently and logs out", async () => {
     const calls = stubNetwork();
 
     renderApp(<Flow />);
@@ -234,7 +235,6 @@ describe("the OTP login journey, in mock mode", () => {
       screen.getByLabelText("رقم الموبايل"),
       PHONE.replace("+20", "0020 "),
     );
-    await userEvent.type(screen.getByLabelText("الاسم بالكامل"), NAME);
     await userEvent.click(screen.getByRole("button", { name: "إرسال" }));
     const code = await readCodeFromThePopup();
 
@@ -250,11 +250,11 @@ describe("the OTP login journey, in mock mode", () => {
     expect(sessionLine().status).toBe("active");
     expect(sessionLine().phone).toBe(PHONE);
 
-    // The name the customer typed is the account the backend made
+    // The account the backend already had, named by the backend
     const stored = JSON.parse(
       String(localStorage.getItem(storageKeys.session)),
     ) as Record<string, unknown>;
-    expect(stored.fullName).toBe(NAME);
+    expect(stored.fullName).toBe("Mock Returning Customer");
     expect(Object.keys(stored).sort()).toEqual([
       "customerId",
       "email",
@@ -333,17 +333,17 @@ describe("the OTP login journey, in mock mode", () => {
       expect(screen.getByText("protected content")).toBeInTheDocument(),
     );
     expect(sessionLine().phone).toBe(PHONE);
-    // The name on the account came back from the API
-    expect(sessionLine().name).toBe(NAME);
+    // The name on the account came back from the API, not from this screen
+    expect(sessionLine().name).toBe("Mock Returning Customer");
     // The form is gone, so a spent challenge cannot be typed into again.
     expect(
       screen.queryByRole("textbox", { name: "خانة الكود 1" }),
     ).not.toBeInTheDocument();
   }, 30_000);
 
-  it("walks an unknown number over to registration with the phone kept", async () => {
+  it("keeps a phone with no account on the sign-in screen and says where registration is", async () => {
     stubNetwork();
-    renderApp(<Flow mode="Login" />);
+    renderApp(<Flow />);
 
     await userEvent.type(
       screen.getByLabelText("رقم الموبايل"),
@@ -353,21 +353,20 @@ describe("the OTP login journey, in mock mode", () => {
     const code = await readCodeFromThePopup();
     await typeCode(code);
 
-    // Nobody owns that number, so the API answers 404 and the screen changes // its own
-    expect(await screen.findByText("أنشئ حساب جديد")).toBeInTheDocument();
-    // Two things are said at once and both are true: the number has no account
-    const alerts = screen
-      .getAllByRole("alert")
-      .map((element) => element.textContent);
-    expect(alerts).toContain("مفيش حساب بالموبيل ده، سجّل حساب جديد");
-    expect(alerts).toContain("اكتب اسمك بالكامل");
+    // Sign-in only: the screen says where registration lives and signs nobody in
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("alert").map((element) => element.textContent),
+      ).toContain("مفيش حساب بالموبيل ده، سجّل حساب جديد"),
+    );
     expect(
       (screen.getByLabelText("رقم الموبايل") as HTMLInputElement).value,
     ).toBe(MOCK_TEST_PHONES.unknown);
-    // The dead challenge is retired: the boxes go back to waiting for a new // code rather
+    // The dead challenge is retired: the boxes go back to waiting for a new code
     await waitFor(() => expect(box(1)).toBeDisabled());
     expect(screen.getByRole("button", { name: "إرسال" })).toBeEnabled();
     expect(screen.queryByText("protected content")).not.toBeInTheDocument();
+    expect(nav.replace).not.toHaveBeenCalledWith("/profile");
   }, 30_000);
 });
 
@@ -395,13 +394,12 @@ describe("the registered name outlives the visit, in mock mode", () => {
 
     // 1. Register: the name typed here is the account the simulator creates.
     await userEvent.type(screen.getByLabelText("رقم الموبايل"), PHONE);
-    await userEvent.type(screen.getByLabelText("الاسم بالكامل"), NAME);
     await userEvent.click(screen.getByRole("button", { name: "إرسال" }));
     await typeCode(await readCodeFromThePopup());
     await waitFor(() =>
       expect(screen.getByText("protected content")).toBeInTheDocument(),
     );
-    await waitFor(() => expect(sessionLine().name).toBe(NAME));
+    await waitFor(() => expect(sessionLine().name).toBe("Mock Returning Customer"));
 
     // 2. Logout hands the shared device back the neutral identity…
     await userEvent.click(screen.getByRole("button", { name: "probe logout" }));
@@ -421,9 +419,9 @@ describe("the registered name outlives the visit, in mock mode", () => {
     await waitFor(() =>
       expect(screen.getByText("protected content")).toBeInTheDocument(),
     );
-    await waitFor(() => expect(sessionLine().name).toBe(NAME));
+    await waitFor(() => expect(sessionLine().name).toBe("Mock Returning Customer"));
     expect(sessionLine().phone).toBe(PHONE);
-    await waitFor(() => expect(storedProfile().name).toBe(NAME));
+    await waitFor(() => expect(storedProfile().name).toBe("Mock Returning Customer"));
     expect(storedProfile().phone).toBe(PHONE);
   }, 30_000);
 });
@@ -436,14 +434,13 @@ describe("the customer's own history outlives the visit, in mock mode", () => {
     const firstVisit = renderApp(<Flow />);
 
     await userEvent.type(screen.getByLabelText("رقم الموبايل"), PHONE);
-    await userEvent.type(screen.getByLabelText("الاسم بالكامل"), NAME);
     await userEvent.click(screen.getByRole("button", { name: "إرسال" }));
     await typeCode(await readCodeFromThePopup());
     await waitFor(() =>
       expect(screen.getByText("protected content")).toBeInTheDocument(),
     );
 
-    // A customer who just registered has saved nothing: no seeded history
+    // A phone that saved nothing yet has no history: the seeded rows are another customer's
     await waitFor(() =>
       expect(accountLine()).toEqual({ favorites: [], orderIds: [], points: 0 }),
     );
@@ -499,7 +496,7 @@ describe("the customer's own history outlives the visit, in mock mode", () => {
         points: 0,
       }),
     );
-    await waitFor(() => expect(sessionLine().name).toBe(NAME));
+    await waitFor(() => expect(sessionLine().name).toBe("Mock Returning Customer"));
     expect(sessionLine().phone).toBe(PHONE);
   }, 30_000);
 });
@@ -512,15 +509,10 @@ describe("the registered name outlives the visit, in demo mode", () => {
     vi.stubEnv("TENANT_API_BASE_URL", "");
   });
 
-  /** Registers a customer the way the offline form does, name included. */
+  /** Registers a customer the way /register does: the local row, then sign-in. */
   async function register(phone: string, name: string) {
-    await userEvent.type(screen.getByLabelText("رقم الموبايل"), phone);
-    await userEvent.type(screen.getByLabelText("الاسم بالكامل"), name);
-    await userEvent.click(screen.getByRole("button", { name: "إرسال" }));
-    await typeCode(await readCodeFromThePopup());
-    await waitFor(() =>
-      expect(screen.getByText("protected content")).toBeInTheDocument(),
-    );
+    rememberLocalCustomer(phone, name);
+    await loginWithPhone(phone);
   }
 
   /** Signs in with a phone alone, the way the Login question asks it. */

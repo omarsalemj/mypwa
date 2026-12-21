@@ -35,6 +35,8 @@ export const MOCK_TEST_PHONES = {
   inactive: "+209999999913",
   /** A fresh number that registers on the first verify. */
   newCustomer: "+209999999914",
+  /** An account that already exists, so sign-in alone is enough. */
+  returning: "+209999999915",
 } as const;
 
 type MockCustomer = {
@@ -89,8 +91,15 @@ function customerKey(phone: string): string {
   return phone.replace("+", "");
 }
 
-// Two of the reserved numbers stand for accounts that exist but may not sign in
+// The reserved numbers stand for accounts that already exist
 function seedReservedCustomers(): void {
+  state.customers.set(customerKey(MOCK_TEST_PHONES.returning), {
+    id: nextId("cus"),
+    phone: MOCK_TEST_PHONES.returning,
+    fullName: "Mock Returning Customer",
+    email: null,
+    state: "active",
+  });
   state.customers.set(customerKey(MOCK_TEST_PHONES.blocked), {
     id: nextId("cus"),
     phone: MOCK_TEST_PHONES.blocked,

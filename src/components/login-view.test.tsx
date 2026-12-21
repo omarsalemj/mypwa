@@ -306,13 +306,9 @@ describe("LoginView", () => {
       ).toBeInTheDocument();
     }
     expect(
-      screen.getByRole("radiogroup", { name: "عندك حساب عندنا؟" }),
-    ).toBeInTheDocument();
-    expect(
       screen.getByRole("radiogroup", { name: "طريقة استلام الكود" }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("رقم الموبايل")).toBeInTheDocument();
-    expect(screen.getByLabelText("الاسم بالكامل")).toBeInTheDocument();
     for (const input of otpInputs()) {
       expect(input).toHaveAttribute("autocomplete", "one-time-code");
       expect(input).toHaveAttribute("inputmode", "numeric");
@@ -498,7 +494,6 @@ describe("LoginView typing the code", () => {
       expect(api.verifyOtp).toHaveBeenCalledWith({
         challengeId: "challenge-1",
         code: "246810",
-        fullName: "",
       }),
     );
   });
@@ -520,7 +515,6 @@ describe("LoginView typing the code", () => {
     expect(api.verifyOtp).toHaveBeenCalledWith({
       challengeId: "challenge-1",
       code: "246810",
-      fullName: "",
     });
 
     // The other two ways step two can start
@@ -654,7 +648,6 @@ describe("LoginView typing the code", () => {
     expect(api.verifyOtp).toHaveBeenCalledWith({
       challengeId: "challenge-1",
       code: "246810",
-      fullName: "",
     });
   });
 
@@ -672,7 +665,6 @@ describe("LoginView typing the code", () => {
     expect(api.verifyOtp).toHaveBeenCalledWith({
       challengeId: "challenge-1",
       code: "246810",
-      fullName: "",
     });
   });
 
@@ -758,35 +750,26 @@ describe("LoginView against the tenant API", () => {
     apiMode.configured = true;
   });
 
-  it("asks for the name the backend needs for a first-time customer", () => {
+  it("asks for a phone number and nothing else: a new number registers elsewhere", () => {
     renderApp(<LoginView />);
 
-    expect(screen.getByLabelText("الاسم بالكامل")).toBeInTheDocument();
-    expect(screen.getByText("اختياري")).toBeInTheDocument();
+    expect(screen.getByLabelText("رقم الموبايل")).toBeInTheDocument();
+    // The name belongs to the registration screen the tenant's nextStep picks
+    expect(screen.queryByLabelText("الاسم بالكامل")).not.toBeInTheDocument();
     expect(screen.queryByText(/استخدم كود التجربة/)).not.toBeInTheDocument();
   });
 
-  it("offers the two doors and the two channels the contract documents", async () => {
+  it("offers the two channels the contract documents and no second door", async () => {
     const user = userEvent.setup();
     renderApp(<LoginView />);
 
-    const loginDoor = screen.getByRole("radio", { name: "تسجيل الدخول" });
-    const registerDoor = screen.getByRole("radio", { name: "حساب جديد" });
-    expect(loginDoor).toBeChecked();
-    expect(registerDoor).not.toBeChecked();
+    // Sign-in only: there is no registration door on this screen
+    expect(screen.queryByRole("radio", { name: "حساب جديد" })).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "رسالة SMS" })).toBeChecked();
+    expect(screen.getByRole("heading", { name: "تسجيل الدخول" })).toBeInTheDocument();
 
-    await user.click(registerDoor);
-    expect(
-      screen.getByRole("heading", { name: "أنشئ حساب جديد" }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("مطلوب لتسجيل حساب جديد")).toBeInTheDocument();
-    expect(verifyButton()).toHaveTextContent("تأكيد الكود وإنشاء الحساب");
-
-    await user.click(loginDoor);
-    expect(
-      screen.getByRole("heading", { name: "تسجيل الدخول" }),
-    ).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "واتساب" }));
+    expect(screen.getByRole("radio", { name: "واتساب" })).toBeChecked();
     expect(verifyButton()).toHaveTextContent("تأكيد الكود والمتابعة");
   });
 
@@ -914,7 +897,6 @@ describe("LoginView against the tenant API", () => {
     expect(api.verifyOtp).toHaveBeenCalledWith({
       challengeId: "challenge-1",
       code: "246810",
-      fullName: "",
     });
     expect(JSON.parse(storedSession()!)).toEqual({
       customerId: "customer-1",
@@ -927,25 +909,21 @@ describe("LoginView against the tenant API", () => {
     expect(localStorage.getItem(storageKeys.auth)).not.toBe("true");
   });
 
-  it("applies the typed name when the backend returns none", async () => {
+  it("signs in on a nameless answer without inventing a name", async () => {
     api.requestOtp.mockResolvedValue(challenge());
     api.verifyOtp.mockResolvedValue({ ...sessionPayload, fullName: "" });
     const user = userEvent.setup();
     renderApp(<LoginView />);
 
     await requestApiCode(user);
-    await user.type(screen.getByLabelText("الاسم بالكامل"), "Ahmed Nawy");
     await closeCodeDialog(user);
     fillCode("246810");
 
-    await waitFor(() =>
-      expect(router.replace).toHaveBeenCalledWith("/profile"),
-    );
-    await waitFor(() =>
-      expect(JSON.parse(storedSession()!)).toMatchObject({
-        fullName: "Ahmed Nawy",
-      }),
-    );
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/profile"));
+    expect(api.verifyOtp).toHaveBeenCalledWith({
+      challengeId: "challenge-1",
+      code: "246810",
+    });
   });
 
   it("keeps the name the backend already has for a returning customer", async () => {
@@ -958,39 +936,12 @@ describe("LoginView against the tenant API", () => {
     renderApp(<LoginView />);
 
     await requestApiCode(user);
-    await user.type(screen.getByLabelText("الاسم بالكامل"), "Someone Else");
     await closeCodeDialog(user);
     fillCode("246810");
 
     await waitFor(() =>
-      expect(api.verifyOtp).toHaveBeenCalledWith({
-        challengeId: "challenge-1",
-        code: "246810",
-        fullName: "Someone Else",
-      }),
-    );
-    await waitFor(() =>
       expect(JSON.parse(storedSession()!)).toMatchObject({
         fullName: "Nawy Guest",
-      }),
-    );
-  });
-
-  it("sends no name at all when the field is left blank", async () => {
-    api.requestOtp.mockResolvedValue(challenge({ devOtpCode: null }));
-    api.verifyOtp.mockResolvedValue(sessionPayload);
-    const user = userEvent.setup();
-    renderApp(<LoginView />);
-
-    await requestApiCode(user);
-    await user.type(screen.getByLabelText("الاسم بالكامل"), "   ");
-    fillCode("246810");
-
-    await waitFor(() =>
-      expect(api.verifyOtp).toHaveBeenCalledWith({
-        challengeId: "challenge-1",
-        code: "246810",
-        fullName: "",
       }),
     );
   });
@@ -1201,7 +1152,6 @@ describe("LoginView against the tenant API", () => {
     expect(api.verifyOtp).toHaveBeenLastCalledWith({
       challengeId: "challenge-1",
       code: "246810",
-      fullName: "",
     });
   });
 
@@ -1268,7 +1218,7 @@ describe("LoginView against the tenant API", () => {
     );
   });
 
-  it("routes a phone with no account to registration, keeping the number", async () => {
+  it("sends a phone with no account towards registration without signing anyone in", async () => {
     api.requestOtp.mockResolvedValue(challenge({ devOtpCode: null }));
     api.verifyOtp.mockRejectedValue(
       apiError({
@@ -1283,17 +1233,13 @@ describe("LoginView against the tenant API", () => {
     await requestApiCode(user);
     fillCode("246810");
 
-    await expectAlert("مفيش حساب بالموبيل ده، سجّل حساب جديد");
-    // The number they just proved they hold is not something to retype.
-    expect(screen.getByLabelText("رقم الموبايل")).toHaveValue("01012345678");
-    expect(screen.getByRole("radio", { name: "حساب جديد" })).toBeChecked();
-    expect(
-      screen.getByRole("heading", { name: "أنشئ حساب جديد" }),
-    ).toBeInTheDocument();
-    // ...and the door it routed them through is the one that needs a name.
-    await expectAlert("اكتب اسمك بالكامل");
-    for (const input of otpInputs()) expect(input).toBeDisabled();
+    // The number they proved they hold stays in the field for the next screen
+    await waitFor(() => expect(screen.getByLabelText("رقم الموبايل")).toHaveValue("01012345678"));
     expect(router.replace).not.toHaveBeenCalled();
+    expect(storedSession()).toBe("null");
+    // Sign-in has no registration door: the tenant's nextStep opens it instead
+    expect(screen.queryByRole("radio", { name: "حساب جديد" })).not.toBeInTheDocument();
+    for (const input of otpInputs()) expect(input).toBeDisabled();
   });
 
   // A stopped account is not a retry problem
@@ -1360,32 +1306,6 @@ describe("LoginView against the tenant API", () => {
     // The message belongs under the number it is about, not under the boxes
     expect(screen.getByLabelText("رقم الموبايل")).toHaveAccessibleDescription(
       "رقم الموبايل غير صحيح",
-    );
-  });
-
-  it("puts a rejected name back on the name field", async () => {
-    api.requestOtp.mockResolvedValue(challenge({ devOtpCode: null }));
-    api.verifyOtp.mockRejectedValue(
-      apiError({
-        kind: "validation",
-        status: 422,
-        fieldErrors: { FullName: "FullName is required." },
-      }),
-    );
-    const user = userEvent.setup();
-    renderApp(<LoginView mode="Registration" />);
-
-    await user.type(screen.getByLabelText("رقم الموبايل"), "01012345678");
-    await user.type(screen.getByLabelText("الاسم بالكامل"), "Ahmed");
-    await user.click(sendButton());
-    await waitFor(() => expect(api.requestOtp).toHaveBeenCalled());
-    fillCode("246810");
-
-    await expectAlert("اكتب اسمك بالكامل");
-    expect(screen.getByLabelText("الاسم بالكامل")).toHaveValue("Ahmed");
-    // It is the name field that was refused
-    expect(screen.getByLabelText("الاسم بالكامل")).toHaveAccessibleDescription(
-      "اكتب اسمك بالكامل",
     );
   });
 
@@ -1580,7 +1500,6 @@ describe("LoginView against the tenant API", () => {
     expect(api.verifyOtp).toHaveBeenCalledWith({
       challengeId: "challenge-a",
       code: "246810",
-      fullName: "",
     });
 
     // The cooldown ends, so the customer asks for another code, and gets B
@@ -1608,7 +1527,6 @@ describe("LoginView against the tenant API", () => {
     expect(api.verifyOtp).toHaveBeenLastCalledWith({
       challengeId: "challenge-b",
       code: "246810",
-      fullName: "",
     });
     expect(router.replace).toHaveBeenCalledWith("/checkout/payment");
     expect(JSON.parse(storedSession()!)).toMatchObject({
@@ -1641,109 +1559,56 @@ describe("LoginView against the tenant API", () => {
   });
 });
 
-describe("LoginView registering a first-time customer", () => {
+describe("LoginView sending a new number to registration", () => {
   beforeEach(() => {
     apiMode.configured = true;
   });
 
-  it("will not spend a code on a name it does not have yet", async () => {
-    const user = userEvent.setup();
-    renderApp(<LoginView mode="Registration" />);
-
-    await user.type(screen.getByLabelText("رقم الموبايل"), "01012345678");
-    await user.click(sendButton());
-
-    await expectAlert("اكتب اسمك بالكامل");
-    expect(api.requestOtp).not.toHaveBeenCalled();
-    for (const input of otpInputs()) expect(input).toBeDisabled();
-  });
-
-  it("treats a name that is only spaces as no name", async () => {
-    const user = userEvent.setup();
-    renderApp(<LoginView mode="Registration" />);
-
-    await user.type(screen.getByLabelText("رقم الموبايل"), "01012345678");
-    await user.type(screen.getByLabelText("الاسم بالكامل"), "   ");
-    await user.click(sendButton());
-
-    await expectAlert("اكتب اسمك بالكامل");
-    expect(api.requestOtp).not.toHaveBeenCalled();
-  });
-
-  it("opens on the registration door with the name it needs", async () => {
-    const user = userEvent.setup();
-    renderApp(<LoginView mode="Registration" />);
-
-    expect(screen.getByRole("radio", { name: "حساب جديد" })).toBeChecked();
-    expect(
-      screen.getByRole("heading", { name: "أنشئ حساب جديد" }),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/ادخل رقم موبايلك واسمك/)).toBeInTheDocument();
-    await user.type(screen.getByLabelText("الاسم بالكامل"), "Ahmed Samir");
-    expect(screen.getByLabelText("الاسم بالكامل")).toHaveValue("Ahmed Samir");
-  });
-
-  it("asks for a registration challenge and names the new account with it", async () => {
+  it("routes on the tenant's own nextStep, not on a mode of its own", async () => {
     api.requestOtp.mockResolvedValue(challenge({ devOtpCode: null }));
-    api.verifyOtp.mockResolvedValue({
-      ...sessionPayload,
-      fullName: "Ahmed Samir",
-    });
+    api.verifyOtp.mockResolvedValue({ ...sessionPayload, nextStep: "CompleteProfile" });
     const user = userEvent.setup();
-    renderApp(<LoginView next="/checkout/payment" mode="Registration" />);
+    renderApp(<LoginView next="/checkout/payment" />);
 
-    await user.type(screen.getByLabelText("رقم الموبايل"), "01012345678");
-    await user.type(screen.getByLabelText("الاسم بالكامل"), "Ahmed Samir");
-    await user.click(sendButton());
-    await waitFor(() =>
-      expect(api.requestOtp).toHaveBeenCalledWith({
-        phoneNumber: "+201012345678",
-        purpose: "Registration",
-        channel: "sms",
-      }),
-    );
-
+    await requestApiCode(user);
     fillCode("246810");
 
     await waitFor(() =>
-      expect(api.verifyOtp).toHaveBeenCalledWith({
-        challengeId: "challenge-1",
-        code: "246810",
-        fullName: "Ahmed Samir",
-      }),
-    );
-    await waitFor(() =>
-      expect(router.replace).toHaveBeenCalledWith("/checkout/payment"),
-    );
-    await waitFor(() =>
-      expect(JSON.parse(storedSession()!)).toMatchObject({
-        fullName: "Ahmed Samir",
-      }),
+      expect(router.replace).toHaveBeenCalledWith("/register?next=%2Fcheckout%2Fpayment"),
     );
   });
 
-  it("cuts a name down to the 200 characters the contract allows", async () => {
+  it("takes a known customer straight to the page they asked for", async () => {
+    api.requestOtp.mockResolvedValue(challenge({ devOtpCode: null }));
+    api.verifyOtp.mockResolvedValue({ ...sessionPayload, nextStep: "Home" });
+    const user = userEvent.setup();
+    renderApp(<LoginView next="/cart" />);
+
+    await requestApiCode(user);
+    fillCode("246810");
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/cart"));
+  });
+
+  it("asks for a plain sign-in challenge and sends no name with the code", async () => {
     api.requestOtp.mockResolvedValue(challenge({ devOtpCode: null }));
     api.verifyOtp.mockResolvedValue(sessionPayload);
     const user = userEvent.setup();
-    renderApp(<LoginView mode="Registration" />);
+    renderApp(<LoginView />);
 
-    await user.type(screen.getByLabelText("رقم الموبايل"), "01012345678");
-    fireEvent.change(screen.getByLabelText("الاسم بالكامل"), {
-      target: { value: "ا".repeat(250) },
+    await requestApiCode(user);
+    expect(api.requestOtp).toHaveBeenCalledWith({
+      phoneNumber: "+201012345678",
+      purpose: "Login",
+      channel: "sms",
     });
-    expect(screen.getByLabelText("الاسم بالكامل")).toHaveValue("ا".repeat(200));
 
-    await user.click(sendButton());
     fillCode("246810");
-
     await waitFor(() => expect(api.verifyOtp).toHaveBeenCalled());
-    const sent = api.verifyOtp.mock.calls[0][0] as { fullName: string };
-    expect(sent.fullName).toHaveLength(200);
+    expect(api.verifyOtp.mock.calls[0][0]).not.toHaveProperty("fullName");
   });
 });
 
-// The deployed site builds with NODE_ENV=production and
 describe("LoginView in a production bundle (no backend configured)", () => {
   beforeEach(() => {
     vi.stubEnv("NODE_ENV", "production");
@@ -1766,19 +1631,18 @@ describe("LoginView in a production bundle (no backend configured)", () => {
     ).toBeEnabled();
   });
 
-  it("asks for the name a first-time customer registers with", () => {
+  it("asks for a phone number only, even with no backend configured", () => {
     renderApp(<LoginView />);
 
-    expect(screen.getByLabelText("الاسم بالكامل")).toBeInTheDocument();
-    expect(screen.getByText("اختياري")).toBeInTheDocument();
+    expect(screen.getByLabelText("رقم الموبايل")).toBeInTheDocument();
+    expect(screen.queryByLabelText("الاسم بالكامل")).not.toBeInTheDocument();
   });
 
-  it("builds the account from the name and mobile the customer typed", async () => {
+  it("signs a number in on the mobile it typed and asks for no name", async () => {
     const user = userEvent.setup();
     renderApp(<LoginView />);
 
     await user.type(screen.getByLabelText("رقم الموبايل"), "01099887766");
-    await user.type(screen.getByLabelText("الاسم بالكامل"), "Ahmed Samir");
     await user.click(sendButton());
     await screen.findByText(/استخدم كود التجربة 123456/);
     fillCode("123456");
@@ -1786,15 +1650,11 @@ describe("LoginView in a production bundle (no backend configured)", () => {
     await waitFor(() =>
       expect(router.replace).toHaveBeenCalledWith("/profile"),
     );
-    // A new account has no picture: the customer adds one from the edit screen
+    // The phone is the whole credential; the name comes from registration
     await waitFor(() =>
       expect(
         JSON.parse(localStorage.getItem(storageKeys.profile)!),
-      ).toMatchObject({
-        name: "Ahmed Samir",
-        phone: "+201099887766",
-        avatar: "",
-      }),
+      ).toMatchObject({ phone: "+201099887766" }),
     );
   });
 

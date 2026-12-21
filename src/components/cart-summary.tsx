@@ -13,6 +13,7 @@ import { LoyaltyCheckout } from "@/components/loyalty-checkout";
 // The checkout summary: every line is the server's own waterfall (checkoutTotals)
 export function CartSummary({
   ctaLabel,
+  ctaAmount,
   ctaHref,
   onCta,
   ctaDisabled: ctaDisabledProp = false,
@@ -26,6 +27,8 @@ export function CartSummary({
   className = "",
 }: {
   ctaLabel: string;
+  /** The same total the summary shows, on the button that commits it */
+  ctaAmount?: number;
   ctaHref?: string;
   onCta?: () => void;
   ctaDisabled?: boolean;
@@ -58,6 +61,9 @@ export function CartSummary({
 
   const fee = delivery ? checkoutTotals.deliveryFee : 0;
   const total = checkoutTotals.total;
+  // The button carries the amount it commits, taken from the same server total
+  const ctaButtonLabel =
+    typeof ctaAmount === "number" ? `${t(ctaLabel)} · ${formatPrice(ctaAmount)} ${t("جـ")}` : t(ctaLabel);
   const pointsEarned = checkoutTotals.estimatedLoyaltyPoints;
 
   const [checking, setChecking] = useState(false);
@@ -235,12 +241,12 @@ export function CartSummary({
       {showCta ? (
         ctaHref && !ctaDisabled ? (
           <Link href={ctaHref} className={ctaClasses}>
-            {t(ctaLabel)}
+            {ctaButtonLabel}
             <ArrowLeft className="size-4 ltr:rotate-180" />
           </Link>
         ) : (
           <button type="button" onClick={onCta} disabled={ctaDisabled} className={ctaClasses}>
-            {t(ctaLabel)}
+            {ctaButtonLabel}
             <ArrowLeft className="size-4 ltr:rotate-180" />
           </button>
         )

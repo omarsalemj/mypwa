@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ChevronLeft, Coins, Copy, Crown, Flame, Gift, Loader2, Sparkles, Star, Ticket } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "@/components/providers";
-import { EmptyState, MobilePageHeader } from "@/components/ui";
+import { BackButton, EmptyState } from "@/components/ui";
 import { TransactionRow, formatStamp } from "@/components/loyalty-ledger-view";
 import {
   loyaltyApi,
@@ -256,8 +256,7 @@ export function LoyaltyView() {
   if (ready && !loyaltyEnabled) {
     return (
       <div className="pb-10">
-        <MobilePageHeader title="نقاطي والمكافآت" backHref="/profile" />
-        <div className="shell mt-5 px-4 lg:px-0">
+          <div className="shell mt-5 px-4 lg:px-0">
           <EmptyState
             title="برنامج النقاط مش متاح دلوقتي"
             description="المطعم مفعّلش برنامج النقاط لسه."
@@ -279,7 +278,6 @@ export function LoyaltyView() {
 
   return (
     <div className="pb-10">
-      <MobilePageHeader title="نقاطي والمكافآت" backHref="/profile" />
 
       <div className="shell px-4 lg:px-0">
         <div className="mx-auto max-w-[960px]">
@@ -313,34 +311,43 @@ export function LoyaltyView() {
           ) : dashboard ? (
             <div className="mt-4 space-y-4">
               {/* Branded hero: the balance, where it sits in the program, and the two doors out */}
-              <section className="motion-rise relative overflow-hidden rounded-[2rem] bg-[linear-gradient(155deg,var(--color-brand)_0%,var(--color-brand-dark)_100%)] px-5 pb-5 pt-6 text-brand-contrast shadow-pop lg:px-8 lg:pb-7 lg:pt-8">
+              <section className="-mx-4 motion-rise relative overflow-hidden rounded-none bg-[linear-gradient(155deg,var(--color-brand)_0%,var(--color-brand-dark)_100%)] px-5 pb-5 pt-4 text-brand-contrast shadow-pop lg:mx-0 lg:rounded-[2rem] lg:px-8 lg:pb-7 lg:pt-8">
+                <div className="relative mb-3 flex items-start justify-between gap-2 lg:hidden">
+                  <BackButton href="/profile" label="رجوع" className="size-11 rounded-full bg-white text-ink shadow-soft" />
+                  <div className="min-w-0 flex-1 text-center">
+                    <h1 className="text-lg font-extrabold">{t("نقاطي والمكافآت")}</h1>
+                    <p className="mt-0.5 text-[11px] font-semibold text-brand-contrast/80">
+                      {t("برنامج الولاء الخاص بك")}
+                    </p>
+                  </div>
+                  <span aria-hidden className="size-11 shrink-0" />
+                </div>
+
                 <span className="pointer-events-none absolute -start-12 -top-20 size-48 rounded-full bg-white/10" />
                 <span className="pointer-events-none absolute -end-10 bottom-10 size-36 rounded-full bg-white/10" />
 
-                <div className="relative flex items-start justify-between gap-3">
-                  <div className="min-w-0 text-start">
-                    <p className="text-[11px] font-bold text-brand-contrast/80">
-                      {localized(lang, dashboard.programNameAr, dashboard.programNameEn) || t("برنامج الولاء")}
-                    </p>
-                    {tier ? (
-                      <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-gold px-3 py-1 text-[11px] font-extrabold text-cocoa">
-                        <Crown className="size-3.5" strokeWidth={2.4} />
-                        {localized(lang, tier.nameAr, tier.nameEn)}
-                      </span>
-                    ) : null}
-                  </div>
-                  <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-gold text-cocoa shadow-[0_12px_24px_-14px_rgba(0,0,0,0.8)]">
-                    <Star className="size-6" fill="currentColor" strokeWidth={0} />
-                  </span>
+                <div className="relative flex flex-col items-center text-center">
+                  <p className="hidden text-[11px] font-bold text-brand-contrast/80 lg:block">
+                    {localized(lang, dashboard.programNameAr, dashboard.programNameEn) || t("برنامج الولاء")}
+                  </p>
+                  {tier ? (
+                    <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-gold px-3 py-1 text-[11px] font-extrabold text-cocoa">
+                      <Crown className="size-3.5" strokeWidth={2.4} />
+                      {localized(lang, tier.nameAr, tier.nameEn)}
+                    </span>
+                  ) : null}
                 </div>
 
-                <div className="relative mt-4 flex items-end gap-2">
-                  <p className="text-[40px] font-extrabold leading-none" data-testid="points-balance">
+                <div className="relative mt-3 flex items-center justify-center gap-3">
+                  <p className="text-[44px] font-extrabold leading-none" data-testid="points-balance">
                     {dashboard.currentPointsBalance}
                   </p>
-                  <p className="pb-1 text-sm font-extrabold text-brand-contrast/90">{t("نقطة")}</p>
+                  <span className="grid size-12 shrink-0 place-items-center rounded-full bg-gold text-cocoa shadow-[0_12px_24px_-14px_rgba(0,0,0,0.8)]">
+                    <Star className="size-6" fill="currentColor" strokeWidth={0} />
+                  </span>
+                  <p className="text-sm font-extrabold text-brand-contrast/90">{t("نقطة")}</p>
                 </div>
-                <p className="relative mt-1 text-[11px] font-semibold text-brand-contrast/85">
+                <p className="relative mt-1 text-center text-[11px] font-semibold text-brand-contrast/85">
                   {t("تعادل {amount} جنيه من خصم فوري", { amount: dashboard.currencyEquivalentAmount })}
                 </p>
 

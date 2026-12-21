@@ -52,11 +52,6 @@ import { localCustomer, rememberLocalCustomer } from "@/lib/local-customers";
 // The contract's own code lifetime
 const DEFAULT_CHALLENGE_SECONDS = 300;
 
-// Where the customer is headed, asked up front because it changes what the form needs
-const OTP_PURPOSES: { value: OtpPurpose; label: string; icon: typeof LogIn }[] = [
-  { value: "Login", label: "تسجيل الدخول", icon: LogIn },
-  { value: "Registration", label: "حساب جديد", icon: UserPlus },
-];
 
 // channel is one of the documented inputs on /auth/otp/request
 const OTP_CHANNELS: { value: OtpChannel; label: string; icon: typeof MessageCircle }[] = [
@@ -82,13 +77,11 @@ const NEW_CODE_REQUIRED_CODES = new Set([
   "Customer.ChallengeNotFound",
 ]);
 
-export function LoginView({ next = "/profile", mode = "Login" }: { next?: string; mode?: OtpPurpose }) {
+export function LoginView({ next = "/profile" }: { next?: string }) {
   const router = useRouter();
   const { login, updateProfile, adoptLocalAccount, toast, t, loggedIn, ready, profile, loyaltyEnabled } = useApp();
   const transport = authTransport();
   const [phone, setPhone] = useState("");
-  const [fullName, setFullName] = useState("");
-  const [purpose, setPurpose] = useState<OtpPurpose>(mode);
   const [channel, setChannel] = useState<OtpChannel>("sms");
   const [otp, setOtp] = useState<string[]>(Array(OTP_LENGTH).fill(""));
   /** Seconds the current code stays verifiable. Reaching zero kills Verify. */
@@ -116,10 +109,12 @@ export function LoginView({ next = "/profile", mode = "Login" }: { next?: string
   // The challenge whose code the backend already accepted
   const spentChallengeIdRef = useRef<string | null>(null);
 
+  // A new number finishes registration before the destination it asked for
+  const destinationRef = useRef(next);
   // Navigation happens only after auth has committed
   useEffect(() => {
-    if (ready && loggedIn) router.replace(next);
-  }, [loggedIn, next, ready, router]);
+    if (ready && loggedIn) router.replace(destinationRef.current);
+  }, [loggedIn, ready, router]);
 
   // Both countdowns tick on the same beat but end on their own schedule
   useEffect(() => {
@@ -149,8 +144,6 @@ export function LoginView({ next = "/profile", mode = "Login" }: { next?: string
   const codeTimer = formatCountdown(codeSeconds);
   const backoffTimer = formatCountdown(backoffSeconds);
   const channelLabel = channel === "whatsapp" ? t("واتساب") : t("رسالة SMS");
-  const isRegistration = purpose === "Registration";
-  const nameError = fieldErrors.name ?? "";
   const phoneError = fieldErrors.phone ?? "";
   const channelError = fieldErrors.channel ?? "";
   // A rejected code belongs to the six boxes
@@ -228,11 +221,6 @@ export function LoginView({ next = "/profile", mode = "Login" }: { next?: string
       toast(t("اكتب رقم موبايل صحيح الأول"), "info");
       return;
     }
-    // Registration is what names the new profile
-    if (isRegistration && !fullName.trim()) {
-      setFieldErrors((current) => ({ ...current, name: t("اكتب اسمك بالكامل") }));
-      return;
-    }
     clearError();
 
     if (transport === "demo") {
@@ -260,7 +248,7 @@ export function LoginView({ next = "/profile", mode = "Login" }: { next?: string
       const result = await requestOtp({
         phoneNumber: normalized,
         channel,
-        purpose,
+        purpose: "Login",
       });
       challengeRef.current = result;
       setChallenge(result);
@@ -288,8 +276,6 @@ export function LoginView({ next = "/profile", mode = "Login" }: { next?: string
     channel,
     channelLabel,
     clearError,
-    fullName,
-    isRegistration,
     phone,
     retireChallenge,
     showCode,
@@ -297,7 +283,6 @@ export function LoginView({ next = "/profile", mode = "Login" }: { next?: string
     t,
     toast,
     transport,
-    purpose,
   ]);
 
   const setDigit = (index: number, value: string) => {
@@ -349,8 +334,6 @@ export function LoginView({ next = "/profile", mode = "Login" }: { next?: string
       setError(t("انتهت صلاحية الكود، اطلب كود جديد"));
       return;
     }
-    const typedName = fullName.trim();
-
     if (transport === "demo") {
       if (!demoCode) {
         // Nothing to compare against: the countdown ran out
@@ -383,11 +366,10 @@ export function LoginView({ next = "/profile", mode = "Login" }: { next?: string
       setDemoCode(null);
       setAttemptsLeft(0);
       setOtp(Array(OTP_LENGTH).fill(""));
-      // There is no backend to register against
       const signedInPhone = normalizeEgyptianPhone(phone);
-      // The local customer table is this mode's backend row
-      if (typedName) rememberLocalCustomer(signedInPhone, typedName);
-      const name = typedName || localCustomer(signedInPhone)?.fullName || "";
+      // The local customer table is this mode's backend row, and it is what
+      // remembers the name this number already gave
+      const name = localCustomer(signedInPhone)?.fullName || "";
       if (name) {
         updateProfile({ name, phone: signedInPhone });
       } else if (profile.phone === signedInPhone) {
@@ -417,50 +399,20 @@ export function LoginView({ next = "/profile", mode = "Login" }: { next?: string
       const payload = await verifyOtp({
         challengeId: active.challengeId,
         code: trimmed,
-        fullName: typedName,
       });
       // A newer challenge means this answer is history
       if (challengeRef.current?.challengeId !== active.challengeId) return;
       // Spent, and cleared before anything else reads the boxes.
       spentChallengeIdRef.current = active.challengeId;
       setOtp(Array(OTP_LENGTH).fill(""));
-      // A first-time customer is named by what they just typed
-      let session: CustomerSessionPayload =
-        payload.fullName || !typedName ? payload : { ...payload, fullName: typedName };
 
-      // The API's own status says this account still needs a first and last // name
-      if (payload.nextStep === "CompleteProfile" && typedName) {
-        try {
-          const { firstName, lastName } = splitFullName(typedName);
-          const completed = await completeProfileRequest({
-            accessToken: payload.accessToken,
-            firstName,
-            lastName,
-            email: payload.email,
-            referralCode: loyaltyEnabled ? pendingReferralCode() : null,
-          });
-          clearPendingReferral();
-          session = {
-            ...session,
-            customerId: completed.profile.customerId || session.customerId,
-            phoneNumber: completed.profile.phoneNumber ?? session.phoneNumber,
-            fullName: completed.profile.fullName ?? session.fullName,
-            email: completed.profile.email ?? session.email,
-            accessToken: completed.session.accessToken,
-            tokenType: completed.session.tokenType,
-            expiresIn: completed.session.expiresIn,
-            expiresAtUtc: completed.session.expiresAtUtc,
-            isPhoneVerified: completed.profile.isPhoneVerified,
-            isEmailVerified: completed.profile.isEmailVerified,
-            profileCompleted: completed.profile.profileCompleted,
-            nextStep: completed.profile.nextStep,
-          };
-        } catch {
-          // Keep the session the verify already granted.
-        }
+      // The tenant names the account, so its own nextStep picks the screen: a
+      // new number finishes its profile before it reaches the cart or the page
+      // it asked for.
+      if (payload.nextStep === "CompleteProfile") {
+        destinationRef.current = `/register?next=${encodeURIComponent(next)}`;
       }
-
-      login(session);
+      login(payload);
     } catch (cause) {
       if (challengeRef.current?.challengeId !== active.challengeId) return;
       const message = t(apiErrorMessageKey(cause));
@@ -475,10 +427,9 @@ export function LoginView({ next = "/profile", mode = "Login" }: { next?: string
       if (domainCode && NEW_CODE_REQUIRED_CODES.has(domainCode)) {
         retireChallenge(0);
       } else if (domainCode === "Customer.NotFoundByPhone") {
-        // Login on a phone with no account
+        // Sign-in only: a number with no account registers on its own screen
         retireChallenge(0);
-        setPurpose("Registration");
-        setFieldErrors({ name: t("اكتب اسمك بالكامل") });
+        toast(t("مفيش حساب بالموبيل ده، سجّل حساب جديد"), "info");
       } else if (domainCode && ACCOUNT_REFUSED_CODES.has(domainCode)) {
         // Nothing a retry can fix: the account itself is stopped
         retireChallenge(0);
@@ -498,7 +449,6 @@ export function LoginView({ next = "/profile", mode = "Login" }: { next?: string
     code,
     codeSeconds,
     demoCode,
-    fullName,
     login,
     phone,
     profile,
@@ -532,57 +482,16 @@ export function LoginView({ next = "/profile", mode = "Login" }: { next?: string
       </div>
 
       <h2 className="mt-3 text-[20px] font-extrabold lg:text-[28px]">
-        {isRegistration ? t("أنشئ حساب جديد") : t("تسجيل الدخول")}
+        {t("تسجيل الدخول")}
       </h2>
       <p className="mt-2 max-w-md text-[11px] leading-6 text-muted lg:text-sm lg:leading-7">
-        {isRegistration
-          ? t("ادخل رقم موبايلك واسمك، وهنبعتلك كود تحقق عن طريق {channel} عشان تعمل حساب وتكمل طلبك.", {
-              channel: channelLabel,
-            })
-          : t("ادخل رقم موبايلك، وهنبعتلك كود تحقق عن طريق {channel} عشان تسجل دخولك وتكمل طلبك.", {
-              channel: channelLabel,
-            })}
+        {t("ادخل رقم موبايلك، وهنبعتلك كود تحقق عن طريق {channel} عشان تسجل دخولك وتكمل طلبك.", {
+          channel: channelLabel,
+        })}
       </p>
 
       <form onSubmit={onSubmit} noValidate>
-        {/* One account, two doors: the guide keeps login and registration on the same flow */}
-        <div className="mt-5">
-          <span className="text-xs font-extrabold" id="otp-purpose-label">
-            {t("عندك حساب عندنا؟")}
-          </span>
-          <div role="radiogroup" aria-labelledby="otp-purpose-label" className="mt-2 grid grid-cols-2 gap-2">
-            {OTP_PURPOSES.map((option) => {
-              const Icon = option.icon;
-              const active = purpose === option.value;
-              return (
-                <label
-                  key={option.value}
-                  className={`flex h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 text-xs font-extrabold transition ${
-                    active
-                      ? "border-brand bg-brand-soft/35 text-brand"
-                      : "border-line bg-white text-muted hover:border-brand/40"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="otp-purpose"
-                    value={option.value}
-                    checked={active}
-                    onChange={() => {
-                      setPurpose(option.value);
-                      setFieldErrors((current) => ({ ...current, channel: undefined }));
-                    }}
-                    className="sr-only"
-                  />
-                  <Icon className="size-4 shrink-0" aria-hidden />
-                  {t(option.label)}
-                </label>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="mt-5">
+<div className="mt-5">
           <label htmlFor="phone" className="text-xs font-extrabold">
             {t("رقم الموبايل")}
           </label>
@@ -685,35 +594,6 @@ export function LoginView({ next = "/profile", mode = "Login" }: { next?: string
           ) : null}
         </div>
 
-        {/* The name is what registers a first-time customer */}
-        <div className="mt-5">
-          <div className="flex items-baseline gap-1.5">
-            <label htmlFor="full-name" className="text-xs font-extrabold">
-              {t("الاسم بالكامل")}
-            </label>
-            <span className="text-[10px] font-bold text-muted">
-              {isRegistration ? t("مطلوب لتسجيل حساب جديد") : t("اختياري")}
-            </span>
-          </div>
-          <input
-            id="full-name"
-            type="text"
-            autoComplete="name"
-            value={fullName}
-            onChange={(event) => {
-              setFullName(event.target.value.slice(0, 200));
-              setFieldErrors((current) => ({ ...current, name: undefined }));
-            }}
-            placeholder={isRegistration ? t("اكتب اسمك بالكامل") : t("اتركه فاضي لو مسجل قبلي")}
-            aria-describedby={nameError ? "full-name-error" : undefined}
-            className="mt-2 h-14 w-full rounded-xl border border-line bg-white px-4 text-sm font-semibold outline-none transition placeholder:text-muted focus:border-brand/45"
-          />
-          {nameError ? (
-            <p id="full-name-error" role="alert" className="motion-fade mt-1.5 text-end text-[11px] font-semibold text-brand">
-              {nameError}
-            </p>
-          ) : null}
-        </div>
 
         <div className="mt-5">
           <span className="text-xs font-extrabold" id="otp-code-label">
@@ -834,7 +714,7 @@ export function LoginView({ next = "/profile", mode = "Login" }: { next?: string
           ) : (
             <>
               {canSubmit ? <Check className="size-4" /> : null}
-              {isRegistration ? t("تأكيد الكود وإنشاء الحساب") : t("تأكيد الكود والمتابعة")}
+              {t("تأكيد الكود والمتابعة")}
               <ArrowLeft className="size-4 ltr:rotate-180" />
             </>
           )}
@@ -871,7 +751,7 @@ export function LoginView({ next = "/profile", mode = "Login" }: { next?: string
       <div className="hidden lg:block lg:pt-8">
         <div className="shell">
           <div className="flex items-center justify-between">
-            <Breadcrumbs items={[{ label: "الرئيسية", href: "/" }, { label: isRegistration ? "حساب جديد" : "تسجيل الدخول" }]} />
+            <Breadcrumbs items={[{ label: "الرئيسية", href: "/" }, { label: "تسجيل الدخول" }]} />
             <Link
               href="/"
               className="flex items-center gap-1.5 text-sm font-bold text-brand transition hover:text-brand-dark"
@@ -884,7 +764,7 @@ export function LoginView({ next = "/profile", mode = "Login" }: { next?: string
           <div className="mt-4 flex items-end justify-start gap-8">
             <div className="max-w-xl text-start">
               <h1 className="text-[34px] font-extrabold leading-[1.3]">
-                {isRegistration ? t("اعمل حساب جديد وكمل طلبك") : t("سجّل دخولك وكمل طلبك")}
+                {t("سجّل دخولك وكمل طلبك")}
               </h1>
               <p className="mt-2 text-sm leading-7 text-muted">
                 {t("خطوة بسيطة قبل ما تأكد عنوانك وتختار طريقة الدفع.")}
