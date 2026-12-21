@@ -39,6 +39,22 @@ function discountValueText(
   return `-${formatPrice(item.discountValue ?? 0)} ${t("جنيه")}`;
 }
 
+function voucherValueText(
+  item: DiscountSpec,
+  t: (text: string, vars?: Record<string, string | number>) => string,
+  lang: "ar" | "en",
+): string {
+  if (item.rewardType === "FreeDeliveryVoucher") return t("توصيل مجاني");
+  if (item.rewardType === "PercentageDiscountVoucher") {
+    const percent = item.discountValue ?? 0;
+    return item.maxDiscountAmount
+      ? `-${percent}% (${t("بحد أقصى {amount} جنيه", { amount: formatPrice(item.maxDiscountAmount) })})`
+      : `-${percent}%`;
+  }
+  if (item.rewardType === "FreeMenuItem") return localized(lang, item.titleAr, item.titleEn);
+  return t("خصم {amount} جنيه", { amount: formatPrice(item.discountValue ?? 0) });
+}
+
 function freeItemBlockedReason(
   reward: Pick<RewardCard, "rewardType" | "menuItemId" | "itemSizeId" | "minOrderSubTotal">,
   subtotal: number,
@@ -342,9 +358,8 @@ export function CartDiscounts() {
     ? null
     : selected ?? usableVoucher ?? unlockedReward ?? blockedUnlockedReward ?? lockedReward;
   const isDisabled = Boolean(blockedUnlockedReward || lockedReward || balance == null);
-  const rewardPointsCost = usableVoucher
-    ? usableVoucher.pointsSpent
-    : (unlockedReward ?? blockedUnlockedReward ?? lockedReward)?.pointsCost ?? 0;
+  // Only a real redemption shows a points cost; a claimed voucher shows no points at all
+  const rewardPointsCost = (unlockedReward ?? blockedUnlockedReward ?? lockedReward)?.pointsCost ?? 0;
 
   return (
     <section aria-label={t("كود الخصم والقسائم")}>
@@ -435,15 +450,23 @@ export function CartDiscounts() {
                   <BadgePercent className="size-4 shrink-0 text-gold" />
                   <span className="truncate">
                     {selected
-                      ? `${localized(lang, selected.titleAr, selected.titleEn)}${
+                      ? // An applied voucher keeps the tenant's own title: it already
+                        // reads as something he owns, with no points wording
+                        `${localized(lang, selected.titleAr, selected.titleEn)}${
                           checkoutTotals.loyaltyDiscountAmount > 0
                             ? ` (-${formatPrice(checkoutTotals.loyaltyDiscountAmount)} ${t("جنيه")})`
                             : ""
                         }`
-                      : t("استبدل {points} نقطة لخصم ({amount})", {
-                          points: rewardPointsCost,
-                          amount: discountValueText(suggestedSpec, t, lang),
-                        })}
+                      : usableVoucher
+                        ? // A voucher he already claimed: its points were spent when he
+                          // claimed it, so it must never read as if redeeming points now
+                          t("عندك قسيمة: {value}", {
+                            value: voucherValueText(usableVoucher, t, lang),
+                          })
+                        : t("استبدل {points} نقطة لخصم ({amount})", {
+                            points: rewardPointsCost,
+                            amount: discountValueText(suggestedSpec, t, lang),
+                          })}
                   </span>
                 </p>
                 {blockedUnlockedReward && blockedUnlockedReason === "min-order" ? (
@@ -486,7 +509,11 @@ export function CartDiscounts() {
                       : "bg-gold text-cocoa hover:opacity-90"
                   }`}
                 >
-                  {redeeming ? t("جاري الاستبدال…") : t("استخدام")}
+                  {redeeming
+                    ? t("جاري الاستبدال…")
+                    : usableVoucher && !unlockedReward
+                      ? t("تطبيق القسيمة")
+                      : t("استخدام")}
                 </button>
               )}
             </div>
