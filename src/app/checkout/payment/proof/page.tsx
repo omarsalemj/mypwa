@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { PaymentProofView } from "@/components/payment-proof-view";
 import { LoadingIndicator } from "@/components/loading-indicator";
+import { canonicalOrderRef } from "@/lib/order-ref";
 
 export const metadata: Metadata = {
   title: "اثبات التحويل",
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
 
 async function ProofContent({ searchParams }: { searchParams: Promise<{ order?: string }> }) {
   const params = await searchParams;
-  return <PaymentProofView orderId={params.order ?? ""} />;
+  return <PaymentProofView orderId={canonicalOrderRef(params.order)} />;
 }
 
 export default function PaymentProofPage({ searchParams }: { searchParams: Promise<{ order?: string }> }) {

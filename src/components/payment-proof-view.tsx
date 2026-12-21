@@ -12,6 +12,7 @@ import { uploadPaymentProof } from "@/lib/tenant-orders";
 import { fetchPaymentMethods, type StorefrontPaymentMethod } from "@/lib/api";
 import type { PaymentProofEligibility } from "@/lib/orders-types";
 import { formatPrice } from "@/lib/data";
+import { canonicalOrderRef, displayOrderRef, sameOrderRef } from "@/lib/order-ref";
 
 /** mm:ss from the tenant's own expiry, or null when it never said. */
 function clock(seconds: number): string {
@@ -28,7 +29,9 @@ function clock(seconds: number): string {
 export function PaymentProofView({ orderId }: { orderId: string }) {
   const router = useRouter();
   const { authFetch, lang, orders, t, toast } = useApp();
-  const order = orders.find((entry) => entry.id === orderId || entry.orderId === orderId) ?? null;
+  const ref = canonicalOrderRef(orderId);
+  const order =
+    orders.find((entry) => sameOrderRef(entry.id, ref) || sameOrderRef(entry.orderId, ref)) ?? null;
 
   const [eligibility, setEligibility] = useState<PaymentProofEligibility | null>(null);
   const [methods, setMethods] = useState<StorefrontPaymentMethod[]>([]);
@@ -131,7 +134,7 @@ export function PaymentProofView({ orderId }: { orderId: string }) {
         ...(order?.orderId ? { orderId: order.orderId } : {}),
         ...(eligibility?.lastRejectionReason ? { retryReason: eligibility.lastRejectionReason } : {}),
       });
-      router.push(`/orders/${encodeURIComponent(orderId)}/payment`);
+      router.push(`/orders/${encodeURIComponent(canonicalOrderRef(order?.id ?? ref))}/payment`);
     } catch {
       setError(t("مقدرناش نرفع الإيصال، جرّب تاني."));
       toast(t("مقدرناش نرفع الإيصال، جرّب تاني."), "info");

@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { canonicalOrderRef, displayOrderRef, sameOrderRef } from "@/lib/order-ref";
 import { CheckCircle2, Clock, FileWarning, Home, ReceiptText, Wallet } from "lucide-react";
 import { useApp } from "@/components/providers";
 import { BackButton } from "@/components/ui";
@@ -73,20 +74,23 @@ function methodName(method: string | null | undefined): string {
  */
 export function PaymentReviewView({ orderId }: { orderId: string }) {
   const { authFetch, lang, orders, ready, sessionStatus, t } = useApp();
-  const local = orders.find((entry) => entry.id === orderId || entry.orderId === orderId) ?? null;
+  // The route may carry the printed "#ORD-..." form, percent-encoded
+  const ref = canonicalOrderRef(orderId);
+  const local =
+    orders.find((entry) => sameOrderRef(entry.id, ref) || sameOrderRef(entry.orderId, ref)) ?? null;
   const [live, setLive] = useState<CustomerOrderDetails | null>(null);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setLive(await orderApi.details(orderId, authFetch));
+      setLive(await orderApi.details(local?.orderId ?? ref, authFetch));
     } catch {
       setLive(null);
     } finally {
       setLoading(false);
     }
-  }, [authFetch, orderId]);
+  }, [authFetch, local?.orderId, ref]);
 
   useEffect(() => {
     if (!ready || sessionStatus !== "active") return;
@@ -101,7 +105,7 @@ export function PaymentReviewView({ orderId }: { orderId: string }) {
   const isWallet = ["wallet", "mobilewallet"].includes((method ?? "").toLowerCase());
   const art = state === "cash" || state === "other" ? null : ART[state][isWallet ? "wallet" : "instapay"];
   const total = live?.payment?.amount ?? local?.total ?? 0;
-  const number = live?.displayOrderNumber ?? live?.orderNumber ?? local?.orderId ?? local?.id ?? orderId;
+  const number = displayOrderRef(live?.displayOrderNumber ?? live?.orderNumber ?? local?.id ?? ref);
   const createdAt = live?.createdAtLocal ?? live?.createdAtUtc ?? local?.createdAt;
 
   const copy: Record<ReviewState, { title: string; body: string }> = {
@@ -242,14 +246,14 @@ export function PaymentReviewView({ orderId }: { orderId: string }) {
 
               {state === "confirmed" ? (
                 <Link
-                  href={`/orders/${encodeURIComponent(local?.id ?? orderId)}`}
+                  href={`/orders/${encodeURIComponent(canonicalOrderRef(local?.id ?? ref))}`}
                   className="mt-4 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand text-sm font-extrabold text-brand-contrast"
                 >
                   {t("متابعة حالة الطلب")}
                 </Link>
               ) : state === "rejected" || state === "awaiting" ? (
                 <Link
-                  href={`/checkout/payment/proof?order=${encodeURIComponent(local?.id ?? orderId)}`}
+                  href={`/checkout/payment/proof?order=${encodeURIComponent(canonicalOrderRef(local?.id ?? ref))}`}
                   className="mt-4 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand text-sm font-extrabold text-brand-contrast"
                 >
                   {t(state === "rejected" ? "إعادة رفع الإيصال" : "ارفع إيصال الدفع")}

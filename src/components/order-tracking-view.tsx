@@ -24,6 +24,7 @@ import { orderStatusLabel, orderStatusTone } from "@/lib/order-status";
 import { itemsLabel } from "@/lib/plural";
 import { formatPrice, paymentMethodLabels, type Order } from "@/lib/data";
 import type { CustomerOrderTracking, TrackingItem } from "@/lib/orders-types";
+import { canonicalOrderRef, displayOrderRef, sameOrderRef } from "@/lib/order-ref";
 
 const TRACK_INSET = 12.5;
 const TRACK_SPAN = 100 - TRACK_INSET * 2;
@@ -196,7 +197,7 @@ export function OrderTrackingView({
                 </p>
               </div>
               <Link
-                href={`/orders/${encodeURIComponent(order.orderId ?? order.id)}/upload-proof`}
+                href={`/orders/${encodeURIComponent(canonicalOrderRef(order.orderId ?? order.id))}/upload-proof`}
                 className="inline-flex h-10 items-center gap-1.5 rounded-full bg-brand px-5 text-xs font-extrabold text-white transition hover:bg-brand-dark"
               >
                 <UploadCloud className="size-4" />

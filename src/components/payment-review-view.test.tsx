@@ -28,9 +28,10 @@ vi.mock("@/lib/tenant-orders", async (importOriginal) => {
   return { ...original, orderApi: { ...original.orderApi, details: api.details } };
 });
 
+// id is the reference the customer reads, orderId is the tenant's own id
 const order = (over: Record<string, unknown> = {}) => ({
-  id: "order-1",
-  orderId: "1050",
+  id: "1050",
+  orderId: "01a23e86-8683-78b2-8a55-5a12f81baaf2",
   status: "preparing",
   title: "طلب",
   date: "",
@@ -45,8 +46,8 @@ const order = (over: Record<string, unknown> = {}) => ({
 
 const live = (paymentStatus: string, paymentMethod = "InstaPay") => ({
   orderId: "order-1",
-  orderNumber: "1050",
-  displayOrderNumber: "1050",
+  orderNumber: "#1050",
+  displayOrderNumber: "#1050",
   createdAtUtc: "2026-06-20T10:00:00Z",
   createdAtLocal: "2026-06-20T12:00:00",
   payment: { paymentId: "p1", paymentMethod, paymentStatus, amount: 250, currency: "EGP", requiresVerificationProof: true },
@@ -68,34 +69,34 @@ beforeEach(() => {
 
 describe("PaymentReviewView — the state the tenant reports", () => {
   it("shows a submitted receipt as under review, with the pending artwork", async () => {
-    renderApp(<PaymentReviewView orderId="order-1" />);
+    renderApp(<PaymentReviewView orderId="1050" />);
 
     expect(await screen.findByText("جاري مراجعة إيصال الدفع")).toBeInTheDocument();
     expect(screen.getByText("قيد المراجعة")).toBeInTheDocument();
-    expect(screen.getByText("1050")).toBeInTheDocument();
+    expect(screen.getByText("#1050")).toBeInTheDocument();
     expect(screen.getByAltText("")).toHaveAttribute("src", "/payment/instapay-pending.svg");
   });
 
   it("asks for a new receipt when the proof was rejected", async () => {
     ctx.value.orders = [order({ paymentStatus: 4 })];
-    renderApp(<PaymentReviewView orderId="order-1" />);
+    renderApp(<PaymentReviewView orderId="1050" />);
 
     expect(await screen.findByText("تعذر تأكيد الدفع")).toBeInTheDocument();
     const retry = screen.getByRole("link", { name: "إعادة رفع الإيصال" });
-    expect(retry).toHaveAttribute("href", "/checkout/payment/proof?order=order-1");
+    expect(retry).toHaveAttribute("href", "/checkout/payment/proof?order=1050");
     expect(screen.getByAltText("")).toHaveAttribute("src", "/payment/instapay-rejected.svg");
   });
 
   it("picks the wallet artwork for a wallet order", async () => {
     ctx.value.orders = [order({ paymentMethod: "wallet", paymentStatus: 2 })];
-    renderApp(<PaymentReviewView orderId="order-1" />);
+    renderApp(<PaymentReviewView orderId="1050" />);
 
     expect(await screen.findByAltText("")).toHaveAttribute("src", "/payment/wallet-pending.svg");
   });
 
   it("says the money is paid on delivery for a cash order", async () => {
     ctx.value.orders = [order({ paymentMethod: "cash", paymentStatus: 0 })];
-    renderApp(<PaymentReviewView orderId="order-1" />);
+    renderApp(<PaymentReviewView orderId="1050" />);
 
     // The heading and the method row both say it, and there is no receipt artwork
     expect(await screen.findAllByText("الدفع عند الاستلام")).toHaveLength(3);
@@ -105,7 +106,7 @@ describe("PaymentReviewView — the state the tenant reports", () => {
   it("prefers the live order status over the stored one", async () => {
     ctx.value.sessionStatus = "active";
     api.details.mockResolvedValue(live("PaymentConfirmed", "MobileWallet"));
-    renderApp(<PaymentReviewView orderId="order-1" />);
+    renderApp(<PaymentReviewView orderId="1050" />);
 
     expect(await screen.findByText("تم تأكيد الدفع")).toBeInTheDocument();
     expect(screen.getByText("تم التأكيد")).toBeInTheDocument();

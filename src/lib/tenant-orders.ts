@@ -1,5 +1,6 @@
 import type { Order } from "@/lib/data";
 import type { AuthFetch } from "@/lib/session";
+import { canonicalOrderRef, displayOrderRef, sameOrderRef } from "@/lib/order-ref";
 import { TenantApiError, tenantRequest } from "@/lib/tenant-menu";
 import {
   fulfilmentOf,
@@ -301,7 +302,10 @@ function formatOrderDate(createdAtUtc: string, lang: "ar" | "en"): string {
 // Maps the customer's server-side history into the rows the orders screen renders
 export function customerOrders(items: CustomerOrderListItem[], lang: "ar" | "en"): Order[] {
   return items.map((item) => {
-    const id = item.orderNumber?.trim() || item.orderId.slice(0, 8);
+    // The tenant prints "#ORD-..."; the app's id is that reference without the
+    // marker, and the display form is built back for the screen.
+    const printed = item.orderNumber?.trim() || item.orderId.slice(0, 8);
+    const id = canonicalOrderRef(printed) || item.orderId.slice(0, 8);
     const fulfilment = fulfilmentOf(item.fulfilmentType);
     const created = Date.parse(item.createdAtUtc);
     const status = normalizeOrderStatus(item.status);
@@ -321,7 +325,7 @@ export function customerOrders(items: CustomerOrderListItem[], lang: "ar" | "en"
       ...(status ? { apiStatus: status } : {}),
       title: cancelled ? (lang === "ar" ? `${label} · ملغي` : `${label} · Cancelled`) : label,
       date: formatOrderDate(item.createdAtUtc, lang),
-      description: id.startsWith("#") ? id : `#${id}`,
+      description: displayOrderRef(printed),
       total: item.total,
       image: "/images/burger.webp",
       items: [],
@@ -464,12 +468,12 @@ export async function uploadPaymentProof(
   if (!orderId) {
     let mine = await orderApi.myOrders(authFetch, 10);
     let row = mine.find(
-      (order) => order.orderNumber === orderNumber || order.orderId === orderNumber,
+      (order) => sameOrderRef(order.orderNumber, orderNumber) || sameOrderRef(order.orderId, orderNumber),
     );
     if (!row && mine.length >= 10) {
       mine = await orderApi.myOrders(authFetch, 50);
       row = mine.find(
-        (order) => order.orderNumber === orderNumber || order.orderId === orderNumber,
+        (order) => sameOrderRef(order.orderNumber, orderNumber) || sameOrderRef(order.orderId, orderNumber),
       );
     }
     if (!row) throw new Error("proof:order-not-found");

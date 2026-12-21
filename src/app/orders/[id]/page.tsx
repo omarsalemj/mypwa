@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { OrderDetailView } from "@/components/order-detail-view";
 import { LoadingIndicator } from "@/components/loading-indicator";
+import { canonicalOrderRef } from "@/lib/order-ref";
 
 export const metadata: Metadata = {
   title: "تتبع الطلب",
@@ -22,7 +23,7 @@ export default async function OrderTrackingPage({ params }: { params: Promise<{ 
   const { id } = await params;
   return (
     <Suspense fallback={<TrackingFallback />}>
-      <OrderDetailView orderId={id} />
+      <OrderDetailView orderId={canonicalOrderRef(id)} />
     </Suspense>
   );
 }

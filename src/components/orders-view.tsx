@@ -9,6 +9,7 @@ import { formatPrice, toArabicDigits, type Order } from "@/lib/data";
 import { orderStatusLabel, orderStatusTone } from "@/lib/order-status";
 import { orderDetailsHref, orderTrackingHref } from "@/lib/order-links";
 import { useReorder } from "@/components/use-reorder";
+import { canonicalOrderRef, displayOrderRef, sameOrderRef } from "@/lib/order-ref";
 
 export function orderDetailHref(order: Pick<Order, "id" | "orderId">): string {
   // The API-mapped orders keep the order number as their display id, so the page
@@ -72,7 +73,7 @@ export function OrdersView() {
               {t("في انتظار رفع إثبات الدفع لتأكيد الطلب")}
             </span>
             <Link
-              href={`/orders/${encodeURIComponent(order.id)}/upload-proof`}
+              href={`/orders/${encodeURIComponent(canonicalOrderRef(order.id))}/upload-proof`}
               className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-brand-dark"
             >
               <UploadCloud className="size-3.5" />

@@ -31,6 +31,7 @@ import { safeImageUrl } from "@/lib/loyalty";
 import { localized } from "@/lib/loyalty";
 import { orderApi } from "@/lib/tenant-orders";
 import type { CustomerOrderDetails, OrderStatus } from "@/lib/orders-types";
+import { canonicalOrderRef, sameOrderRef } from "@/lib/order-ref";
 
 // The order's own status, in the customer's words and the mock's tint
 // createdAtLocal is the tenant's wall clock: print it, never re-zone it
@@ -79,10 +80,14 @@ export function OrderDetailView({ orderId }: { orderId: string }) {
   const backHref = orderBackHref(from, orderId);
   const backLabel = t(orderBackLabelKey(from));
 
+  // The route may carry the printed "#ORD-..." form, percent-encoded
+  const ref = canonicalOrderRef(orderId);
+  const local = orders.find((item) => sameOrderRef(item.id, ref) || sameOrderRef(item.orderId, ref)) ?? null;
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const detail = await orderApi.details(orderId, authFetch);
+      const detail = await orderApi.details(local?.orderId ?? ref, authFetch);
       setOrder(detail);
       setFailed(false);
     } catch {
@@ -91,21 +96,19 @@ export function OrderDetailView({ orderId }: { orderId: string }) {
     } finally {
       setLoading(false);
     }
-  }, [authFetch, orderId]);
+  }, [authFetch, local?.orderId, ref]);
 
   useEffect(() => {
     if (!ready) return;
     void load();
   }, [load, ready]);
 
-  // A local (demo) order is all we have when the API is not configured
-  const local = orders.find((item) => item.id === orderId) ?? null;
 
   async function openReceipt() {
     if (receiptBusy) return;
     setReceiptBusy(true);
     try {
-      const html = await orderApi.receiptHtml(orderId, authFetch);
+      const html = await orderApi.receiptHtml(local?.orderId ?? ref, authFetch);
       const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
       window.open(url, "_blank", "noopener,noreferrer");
     } catch {

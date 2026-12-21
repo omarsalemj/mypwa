@@ -5,6 +5,7 @@ import { ChevronLeft, Loader2, Minus, Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "@/components/providers";
 import { EmptyState, MobilePageHeader } from "@/components/ui";
+import { canonicalOrderRef } from "@/lib/order-ref";
 import {
   loyaltyApi,
   loyaltyErrorMessage,
@@ -80,7 +81,7 @@ export function TransactionRow({ tx }: { tx: LoyaltyTransaction }) {
   return (
     <li className="flex items-center gap-3 px-4 py-3.5">
       {orderRef ? (
-        <Link href={`/orders/${orderRef}?from=loyalty`} className="flex w-full items-center gap-3">
+        <Link href={`/orders/${encodeURIComponent(canonicalOrderRef(orderRef))}?from=loyalty`} className="flex w-full items-center gap-3">
           {body}
         </Link>
       ) : (

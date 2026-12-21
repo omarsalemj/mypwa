@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { OrderProofUploadView } from "@/components/order-proof-upload-view";
 import { LoadingIndicator } from "@/components/loading-indicator";
+import { canonicalOrderRef } from "@/lib/order-ref";
 
 export const metadata: Metadata = {
   title: "رفع إثبات الدفع",
@@ -25,7 +26,7 @@ export default async function OrderProofUploadPage({
   const { id } = await params;
   return (
     <Suspense fallback={<UploadFallback />}>
-      <OrderProofUploadView orderRef={id} />
+      <OrderProofUploadView orderRef={canonicalOrderRef(id)} />
     </Suspense>
   );
 }

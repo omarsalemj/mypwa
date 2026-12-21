@@ -10,6 +10,7 @@ import { LoadingIndicator } from "@/components/loading-indicator";
 import { Breadcrumbs, Button, MobilePageHeader } from "@/components/ui";
 import { formatPrice, toArabicDigits } from "@/lib/data";
 import { RECEIPT_IMAGE_TYPES, validateImageFile } from "@/lib/media";
+import { canonicalOrderRef, displayOrderRef, sameOrderRef } from "@/lib/order-ref";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -38,10 +39,10 @@ export function OrderProofUploadView({ orderRef }: { orderRef: string }) {
     );
   }
 
-  const decodedRef = decodeURIComponent(orderRef);
+  const decodedRef = canonicalOrderRef(orderRef);
   const matchedOrder =
     orders.find(
-      (item) => item.id === decodedRef || item.orderId === decodedRef,
+      (item) => sameOrderRef(item.id, decodedRef) || sameOrderRef(item.orderId, decodedRef),
     ) ?? null;
 
   const pickFile = (file?: File) => {
@@ -78,12 +79,16 @@ export function OrderProofUploadView({ orderRef }: { orderRef: string }) {
     const ok = await submitOrderProof(target, receipt.file);
     setSubmitting(false);
     if (ok) {
-      router.push(matchedOrder ? `/orders/${matchedOrder.id}` : "/orders");
+      router.push(
+        matchedOrder
+          ? `/orders/${encodeURIComponent(canonicalOrderRef(matchedOrder.id))}/payment`
+          : "/orders",
+      );
     }
   };
 
   // An order number is a Latin identifier: print it as-is, isolated from the RTL line
-  const displayOrderNumber = matchedOrder ? matchedOrder.id : null;
+  const displayOrderNumber = matchedOrder ? displayOrderRef(matchedOrder.id) : null;
 
   return (
     <div className="pb-10">

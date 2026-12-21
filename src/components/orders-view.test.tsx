@@ -79,7 +79,10 @@ expect(screen.getByRole("link", { name: /تتبع الطلب/ })).toHaveAttribut
       ],
       "ar",
     );
-    expect(mapped.id).toBe("#ORD-20261204-0005");
+    // The id is the reference without the printed marker, so it survives a URL
+    expect(mapped.id).toBe("ORD-20261204-0005");
+    // and the screen still shows the tenant's own form
+    expect(mapped.description).toBe("#ORD-20261204-0005");
     expect(orderDetailHref(mapped)).toBe("/orders/01a23e86-8683-78b2-8a55-5a12f81baaf2");
     expect(orderDetailHref({ id: "10248" })).toBe("/orders/10248");
   });
