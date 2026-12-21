@@ -77,7 +77,7 @@ export function ProfileView() {
         <h1 className="mb-7 hidden text-[32px] font-extrabold lg:block">{t("الملف الشخصي")}</h1>
 
         <div className="mx-auto max-w-[640px] space-y-4">
-          <section className="-mx-4 motion-rise relative overflow-hidden rounded-none bg-[linear-gradient(155deg,var(--color-brand)_0%,var(--color-brand-dark)_100%)] px-5 pb-7 pt-9 text-brand-contrast shadow-pop lg:mx-0 lg:rounded-[2rem] lg:px-10 lg:pb-9 lg:pt-10">
+          <section className="-mx-4 motion-rise relative overflow-hidden rounded-b-[1.75rem] bg-[linear-gradient(155deg,var(--color-brand)_0%,var(--color-brand-dark)_100%)] px-5 pb-7 pt-9 text-brand-contrast lg:mx-0 lg:rounded-[2rem] lg:px-10 lg:pb-9 lg:pt-10">
             <span className="pointer-events-none absolute -start-10 -top-16 size-44 rounded-full bg-white/10" />
             <span className="pointer-events-none absolute -end-8 bottom-2 size-32 rounded-full bg-white/10" />
 

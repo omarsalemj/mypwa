@@ -281,8 +281,6 @@ export function LoyaltyView() {
 
       <div className="shell px-4 lg:px-0">
         <div className="mx-auto max-w-[960px]">
-          <h1 className="mt-6 hidden text-[30px] font-extrabold lg:block">{t("نقاطي والمكافآت")}</h1>
-
           {loading && !dashboard ? (
             <p role="status" className="mt-10 flex items-center justify-center gap-2 text-sm text-muted">
               <Loader2 className="size-4 animate-spin" />
@@ -309,10 +307,10 @@ export function LoyaltyView() {
               />
             </div>
           ) : dashboard ? (
-            <div className="mt-4 space-y-4">
+            <div className="space-y-4">
               {/* Branded hero: the balance, where it sits in the program, and the two doors out */}
-              <section className="-mx-4 motion-rise relative overflow-hidden rounded-none bg-[linear-gradient(155deg,var(--color-brand)_0%,var(--color-brand-dark)_100%)] px-5 pb-5 pt-4 text-brand-contrast shadow-pop lg:mx-0 lg:rounded-[2rem] lg:px-8 lg:pb-7 lg:pt-8">
-                <div className="relative mb-3 flex items-start justify-between gap-2 lg:hidden">
+              <section className="-mx-4 motion-rise relative overflow-hidden rounded-b-[1.75rem] bg-[linear-gradient(155deg,var(--color-brand)_0%,var(--color-brand-dark)_100%)] px-5 pb-5 pt-5 text-brand-contrast lg:mx-0 lg:rounded-[2rem] lg:px-8 lg:pb-7 lg:pt-8">
+                <div className="relative mb-3 flex items-start justify-between gap-2">
                   <BackButton href="/profile" label="رجوع" className="size-11 rounded-full bg-white text-ink shadow-soft" />
                   <div className="min-w-0 flex-1 text-center">
                     <h1 className="text-lg font-extrabold">{t("نقاطي والمكافآت")}</h1>

@@ -33,17 +33,24 @@ export function RegisterView({ next = "/profile" }: { next?: string }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  // A resumed registration keeps what the tenant already holds
+  // One read of what the tenant already holds; the guard must not gate loading
   const resumedRef = useRef(false);
 
   useEffect(() => {
     if (!ready) return;
     // No session means the OTP step never happened: sign-in is the way in
     if (sessionStatus === "signed-out") {
+      setLoading(false);
       router.replace(`/login?next=${encodeURIComponent("/register")}`);
       return;
     }
-    if (resumedRef.current) return;
+    // A resumed registration keeps what the tenant already holds. The second run
+    // (StrictMode remounts the effect) must still clear loading, or the screen
+    // stays on its spinner forever in development.
+    if (resumedRef.current) {
+      setLoading(false);
+      return;
+    }
     resumedRef.current = true;
     let cancelled = false;
     (async () => {

@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -81,6 +82,19 @@ describe("RegisterView, the step the OTP login hands a new number to", () => {
     render(<RegisterView />);
     expect(await screen.findByLabelText("الاسم الأول")).toHaveValue("Omar");
     expect(screen.getByLabelText(/البريد الإلكتروني/)).toHaveValue("o@example.com");
+  });
+
+  it("still shows the form after React remounts the effect in development", async () => {
+    context();
+    // StrictMode runs the effect, cleans it up and runs it again: the screen must
+    // not be left on its loading state by the cancelled first pass
+    render(
+      <StrictMode>
+        <RegisterView />
+      </StrictMode>,
+    );
+    expect(await screen.findByLabelText("الاسم الأول")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "كمّل بياناتك واختار عنوانك" })).toBeInTheDocument();
   });
 
   it("sends a finished profile straight on to the next screen", async () => {
