@@ -9,6 +9,7 @@ import { BackLink, Breadcrumbs } from "@/components/ui";
 import { LogoMark } from "@/components/logo";
 import { LoadingIndicator } from "@/components/loading-indicator";
 import { pendingReferralCode, clearPendingReferral } from "@/lib/referral";
+import { postRegistrationDestination } from "@/lib/routes";
 
 /** What GET /api/v1/account/me answers, only the parts this screen reads. */
 type MePayload = {
@@ -110,8 +111,9 @@ export function RegisterView({ next = "/profile" }: { next?: string }) {
         return;
       }
       clearPendingReferral();
-      // The address is the second half of registration, and it needs a map pin
-      router.push(`/addresses/new?next=${encodeURIComponent(next)}`);
+      // The address is the second half of registration, and it needs a map pin.
+      // A registration that did not come from a cart must not end on a checkout.
+      router.push(`/addresses/new?next=${encodeURIComponent(postRegistrationDestination(next))}`);
     } catch {
       setError(t("مقدرناش نحفظ بياناتك، جرّب تاني"));
       toast(t("مقدرناش نحفظ بياناتك، جرّب تاني"), "info");

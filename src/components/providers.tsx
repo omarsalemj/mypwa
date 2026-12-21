@@ -228,7 +228,8 @@ type AppContextValue = {
   // Branches the pickup flow can choose between
   branches: StoreBranch[];
   addresses: SavedAddress[];
-  addAddress: (address: SavedAddress) => void;
+  /** Resolves with the address the tenant accepted, or null when the save failed. */
+  addAddress: (address: SavedAddress) => Promise<SavedAddress | null>;
   removeAddress: (id: string) => void;
   selectedAddressId: string | null;
   selectAddress: (id: string | null) => void;
@@ -1656,9 +1657,9 @@ export function AppProvider({
   ]);
 
   const addAddress = useCallback(
-    (address: SavedAddress) => {
+    async (address: SavedAddress): Promise<SavedAddress | null> => {
       if (authTransport() === "live" && customer) {
-        void addressApi
+        return addressApi
           .create(authFetch, {
             placeType:
               address.placeType ??
@@ -1695,14 +1696,17 @@ export function AppProvider({
               ...current.filter((item) => item.id !== created.id),
             ]);
             setSelectedAddressId(created.id);
+            return created;
           })
-          .catch(() =>
+          .catch(() => {
+            // The caller decides where the customer goes next; a refused save
+            // must not read as a saved address.
             toast(
               t("تعذر حفظ العنوان. تحقق من البيانات وحاول مرة أخرى"),
               "error",
-            ),
-          );
-        return;
+            );
+            return null;
+          });
       }
       setAddresses((current) => {
         const withoutDuplicate = current.filter(
@@ -1712,6 +1716,7 @@ export function AppProvider({
       });
       setSelectedAddressId(address.id);
       toast(t("تم حفظ العنوان بنجاح"), "info");
+      return address;
     },
     [
       toast,

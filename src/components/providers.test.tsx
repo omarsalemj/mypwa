@@ -1233,7 +1233,7 @@ describe("AppProvider — auth and addresses", () => {
     expect(result.current.addresses).toHaveLength(savedAddresses.length);
     expect(result.current.selectedAddressId).toBe(savedAddresses[0].id);
 
-    act(() =>
+    await act(async () =>
       result.current.addAddress({
         id: "home",
         title: "المنزل الجديد",
@@ -1248,7 +1248,7 @@ describe("AppProvider — auth and addresses", () => {
     expect(result.current.addresses.at(-1)?.title).toBe("المنزل الجديد");
     expect(result.current.selectedAddressId).toBe("home");
 
-    act(() =>
+    await act(async () =>
       result.current.addAddress({
         id: "gym",
         title: "الجيم",

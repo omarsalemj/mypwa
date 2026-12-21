@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_AUTH_REDIRECT, isProtectedPath, loginHref, sanitizeNextPath } from "@/lib/routes";
+import {
+  DEFAULT_AUTH_REDIRECT,
+  isProtectedPath,
+  loginHref,
+  postRegistrationDestination,
+  sanitizeNextPath,
+} from "@/lib/routes";
 
 describe("route policy", () => {
   it.each([
@@ -63,5 +69,15 @@ describe("route policy", () => {
 
   it("supports a caller-provided fallback", () => {
     expect(sanitizeNextPath("//evil.example", "/cart")).toBe("/cart");
+  });
+
+  it("keeps a checkout next after registration and sends everyone else home", () => {
+    // A customer who signed up on the way to checkout still lands in the checkout
+    expect(postRegistrationDestination("/checkout/delivery")).toBe("/checkout/delivery");
+    expect(postRegistrationDestination("/checkout/payment?step=2")).toBe("/checkout/payment?step=2");
+    // A customer who signed up from the storefront must not land on an empty cart
+    expect(postRegistrationDestination("/profile")).toBe("/");
+    expect(postRegistrationDestination(undefined)).toBe("/");
+    expect(postRegistrationDestination("//evil.example")).toBe("/");
   });
 });

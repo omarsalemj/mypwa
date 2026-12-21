@@ -57,7 +57,7 @@ describe("RegisterView, the step the OTP login hands a new number to", () => {
     await user.type(screen.getByLabelText("اسم العائلة"), "Salem");
     await user.click(screen.getByRole("button", { name: "كمّل بياناتك واختار عنوانك" }));
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/addresses/new?next=%2Fprofile"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/addresses/new?next=%2F"));
     const call = authFetch.mock.calls.find(([path]) => String(path).endsWith("/account/profile"));
     expect(call).toBeTruthy();
     expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ firstName: "Omar", lastName: "Salem" });
