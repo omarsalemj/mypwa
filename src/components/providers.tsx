@@ -198,7 +198,12 @@ type AppContextValue = {
   profile: Profile;
   updateProfile: (patch: Partial<Profile>) => void;
   // Persists the profile against the tenant API when a live session exists
-  completeProfile: (input: { name: string; email?: string }) => Promise<void>;
+  /** Saves the name (and optional email/referral) and makes it the signed-in customer everywhere. */
+  completeProfile: (input: {
+    name: string;
+    email?: string;
+    referralCode?: string | null;
+  }) => Promise<void>;
   favorites: string[];
   isFavorite: (id: string) => boolean;
   toggleFavorite: (id: string) => void;
@@ -1491,9 +1496,10 @@ export function AppProvider({
   );
 
   const completeProfile = useCallback(
-    async (input: { name: string; email?: string }) => {
+    async (input: { name: string; email?: string; referralCode?: string | null }) => {
       const name = input.name.trim();
       const email = (input.email ?? "").trim();
+      const referralCode = input.referralCode?.trim() || null;
 
       // The demo path has no server row, so the stored profile is the record.
       if (authTransport() !== "live" || !customer) {
@@ -1510,7 +1516,7 @@ export function AppProvider({
         firstName,
         lastName,
         email,
-        referralCode: loyaltyEnabled ? pendingReferralCode() : null,
+        referralCode: loyaltyEnabled ? (referralCode ?? pendingReferralCode()) : null,
       });
       clearPendingReferral();
 

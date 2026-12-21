@@ -1826,6 +1826,22 @@ describe("AppProvider — tenant API session and branding", () => {
     expect(result.current.profile.email).toBe("me@example.com");
   });
 
+  it("makes a completed profile the name the whole app reads", async () => {
+    // A brand-new registration types its name on the register screen; that save
+    // must replace whatever the device held, not leave the previous name on screen
+    const { result } = await app();
+    await act(async () => {
+      await result.current.completeProfile({ name: "منى سالم", email: "mona@example.com" });
+    });
+
+    expect(result.current.profile.name).toBe("منى سالم");
+    expect(result.current.profile.email).toBe("mona@example.com");
+    await waitFor(() => {
+      const stored = JSON.parse(localStorage.getItem(storageKeys.profile)!);
+      expect(stored.name).toBe("منى سالم");
+    });
+  });
+
   it("replaces the account when a different customer signs in on this device", async () => {
     localStorage.setItem(storageKeys.session, JSON.stringify(identity));
     localStorage.setItem(

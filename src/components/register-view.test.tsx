@@ -32,6 +32,7 @@ function context(over: Record<string, unknown> = {}) {
     ready: true,
     sessionStatus: "active",
     toast: vi.fn(),
+    completeProfile: vi.fn(async () => {}),
     authFetch: vi.fn(async (path: string) => {
       if (path.endsWith("/account/me")) return me({ firstName: null, lastName: null, email: null, profileCompleted: false });
       if (path.endsWith("/account/profile")) return profileOk();
@@ -58,9 +59,12 @@ describe("RegisterView, the step the OTP login hands a new number to", () => {
     await user.click(screen.getByRole("button", { name: "كمّل بياناتك واختار عنوانك" }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/addresses/new?next=%2F"));
-    const call = authFetch.mock.calls.find(([path]) => String(path).endsWith("/account/profile"));
-    expect(call).toBeTruthy();
-    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ firstName: "Omar", lastName: "Salem" });
+    // The name goes through the app's one profile write, which is what makes the
+    // account screen show it
+    const { completeProfile } = ctx as { completeProfile: ReturnType<typeof vi.fn> };
+    expect(completeProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Omar Salem" }),
+    );
   });
 
   it("refuses to save without a name", async () => {

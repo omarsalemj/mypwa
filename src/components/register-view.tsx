@@ -26,7 +26,7 @@ type MePayload = {
  */
 export function RegisterView({ next = "/profile" }: { next?: string }) {
   const router = useRouter();
-  const { t, lang, authFetch, sessionStatus, ready, toast } = useApp();
+  const { t, lang, authFetch, sessionStatus, ready, toast, completeProfile } = useApp();
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -93,23 +93,14 @@ export function RegisterView({ next = "/profile" }: { next?: string }) {
     setSaving(true);
     try {
       const referralCode = pendingReferralCode() ?? (referral.trim() || null);
-      const response = await authFetch("/api/v1/account/profile", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          firstName: first,
-          lastName: last,
-          ...(email.trim() ? { email: email.trim() } : {}),
-          ...(referralCode ? { referralCode } : {}),
-        }),
+      // The account's one profile write: it saves the name, rotates the session
+      // and makes the customer's name the app's, so the account screen greets the
+      // person who just typed it instead of whoever the device held before.
+      await completeProfile({
+        name: `${first} ${last}`,
+        email: email.trim() || undefined,
+        referralCode,
       });
-      const body = (await response.json().catch(() => null)) as
-        | { isSuccess?: boolean; errors?: string[] | null }
-        | null;
-      if (!response.ok || !body?.isSuccess) {
-        setError(t("مقدرناش نحفظ بياناتك، جرّب تاني"));
-        return;
-      }
       clearPendingReferral();
       // The address is the second half of registration, and it needs a map pin.
       // A registration that did not come from a cart must not end on a checkout.
