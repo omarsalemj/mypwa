@@ -68,7 +68,7 @@ describe("PaymentView", () => {
 
     await waitFor(() =>
       expect(router.push).toHaveBeenCalledWith(
-        expect.stringMatching(/^\/checkout\/payment\/proof\?order=/),
+        expect.stringMatching(/^\/orders\/[^/]+\/upload-proof$/),
       ),
     );
     // The order exists before the proof does, and the basket is empty
@@ -102,7 +102,12 @@ describe("PaymentView", () => {
 
     await user.click(screen.getByRole("button", { name: /تأكيد الطلب/ }));
 
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/"));
+    // A placed order lands on its own tracking screen, not back on the home feed
+    await waitFor(() =>
+      expect(router.push).toHaveBeenCalledWith(
+        expect.stringMatching(/^\/orders\/[^/]+\/tracking$/),
+      ),
+    );
     await waitFor(() =>
       expect(JSON.parse(localStorage.getItem(storageKeys.cart)!)).toEqual([]),
     );

@@ -232,6 +232,8 @@ const en: Record<string, string> = {
   // cart
   "سلتك فاضية": "Your cart is empty",
   "تعذر إرسال الطلب، جرّب تاني": "We could not send your order, please try again",
+  "تعذر إتمام الطلب، جرّب تاني": "We could not complete your order, please try again",
+  "لازم تكمّل بيانات حسابك الأول عشان نأكد الطلب": "Finish your profile details first so we can confirm the order",
   "في أصناف في السلة مش تبع منيو المطعم الحالي، احذفها واختار من المنيو.": "Some items in your cart do not belong to this restaurant's menu — remove them and pick from the menu.",
   "الفرع مقفل دلوقتي، جرّب تاني في مواعيد الشغل": "The branch is closed right now, please try again during working hours",
   "الطلب اتبعت، بس إثبات الدفع مترفعش — ابعته من صفحة طلباتك": "The order was placed, but the payment proof did not upload — send it from your orders page",

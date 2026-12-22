@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { apiPaymentMethod, useApp } from "@/components/providers";
+import { ProfileIncompleteError } from "@/lib/tenant-orders";
 import {
   apiConfigured,
   fetchPaymentMethodCodes,
@@ -114,7 +115,21 @@ export function PaymentView() {
     submittedRef.current = true;
     setSubmitting(true);
 
-    const order = await placeOrder(activeMethod, null);
+    let order = null;
+    try {
+      order = await placeOrder(activeMethod, null);
+    } catch (error) {
+      // The profile gate keeps the attempt and its key, so finishing the profile
+      // and coming back places this order instead of starting a second one
+      if (error instanceof ProfileIncompleteError) {
+        router.push(`/profile/edit?next=${encodeURIComponent("/checkout/payment")}`);
+        return;
+      }
+      submittedRef.current = false;
+      setSubmitting(false);
+      toast(t("تعذر إتمام الطلب، جرّب تاني"), "error");
+      return;
+    }
     if (!order) {
       submittedRef.current = false;
       setSubmitting(false);
@@ -127,9 +142,10 @@ export function PaymentView() {
     }
 
     clearCart(true);
-    // The proof is uploaded on its own page, never on the method screen
-    if (requiresProof) {
-      router.push(`/checkout/payment/proof?order=${encodeURIComponent(order.id)}`);
+    // The proof is uploaded on its own page, never on the method screen; the
+    // server's own answer wins over the method's when it gave one
+    if (order.requiresPaymentProof ?? requiresProof) {
+      router.push(`/orders/${encodeURIComponent(order.id)}/upload-proof`);
       return;
     }
     if (order.paymentStatus === 1) {
@@ -137,7 +153,7 @@ export function PaymentView() {
       return;
     }
     toast(t("تم تأكيد طلبك بنجاح، جاري تحضيره الآن"), "info");
-    router.push("/");
+    router.push(`/orders/${encodeURIComponent(order.id)}/tracking`);
   };
 
   const confirm = () => {

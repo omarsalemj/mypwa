@@ -70,6 +70,13 @@ export type Order = {
   branchId?: string;
   address?: string;
   createdAt?: number;
+  // The printed reference the tenant shows the customer (#ORD-…)
+  displayNumber?: string;
+  // The server's own answer to "does this payment need a receipt upload"
+  requiresPaymentProof?: boolean;
+  paymentExpiresAtUtc?: string;
+  estimatedArrivalMinutes?: number;
+  canTrack?: boolean;
 };
 
 export type Branch = {

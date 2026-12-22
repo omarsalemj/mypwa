@@ -412,6 +412,14 @@ export function checkoutErrorMessage(error: unknown): string {
   return "تعذر تحديث ملخص الطلب، جرّب تاني";
 }
 
+/** The tenant refused the order because the customer's profile is incomplete. */
+export class ProfileIncompleteError extends Error {
+  constructor() {
+    super("profile-incomplete");
+    this.name = "ProfileIncompleteError";
+  }
+}
+
 export function placeOrderErrorMessage(error: unknown): string {
   if (error instanceof TenantApiError) {
     const key = Object.keys(error.errors ?? {})[0] ?? "";
