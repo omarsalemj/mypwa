@@ -215,3 +215,89 @@ describe("uploadPaymentProof", () => {
     expect(proofErrorMessage(new Error("unknown"))).toContain("تعذر رفع إثبات الدفع");
   });
 });
+
+describe("uploadPaymentProof — retries the server can decide", () => {
+  it("treats a completion the server already recorded as success", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 200 })));
+    const auth = vi.fn(async (path: string) => {
+      if (path.endsWith("/payment-proof/upload-url")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            isSuccess: true,
+            data: {
+              objectKey: "proofs/ord-7/a.jpg",
+              uploadUrl: "https://uploads.example/a.jpg",
+              contentType: "image/jpeg",
+              maximumSizeBytes: 5_000_000,
+            },
+          }),
+        };
+      }
+      // The completion answers 409 AlreadyConsumed: the proof is already in
+      return {
+        ok: false,
+        status: 409,
+        json: async () => ({ isSuccess: false, errors: { "Payment.AlreadyConsumed": "done" } }),
+      };
+    }) as never;
+
+    await expect(
+      uploadPaymentProof(auth, "ord-7", new Blob(["B"]), "a.jpg", "image/jpeg", { orderId: "ord-7" }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("re-requests a presigned URL once when the PUT comes back 403", async () => {
+    const statuses = [403, 200];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: statuses.shift() ?? 200 })),
+    );
+    let urlRequests = 0;
+    const authFetch = stubAuthFetch({
+      "/api/v1/orders/ord-8/payment-proof/upload-url": () => {
+        urlRequests += 1;
+        return {
+          objectKey: `proofs/ord-8/${urlRequests}.jpg`,
+          uploadUrl: `https://uploads.example/${urlRequests}.jpg`,
+          contentType: "image/jpeg",
+          maximumSizeBytes: 5_000_000,
+        };
+      },
+      "/api/v1/orders/ord-8/payment-proof/complete": () => ({}),
+    });
+
+    await uploadPaymentProof(authFetch, "ord-8", new Blob(["B"]), "a.jpg", "image/jpeg", {
+      orderId: "ord-8",
+    });
+    expect(urlRequests).toBe(2);
+  });
+
+  it("keeps one completion key per object and a new one for a new object", async () => {
+    const keys: Array<string | null> = [];
+    let counter = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 200 })));
+    const authFetch = stubAuthFetch({
+      "/api/v1/orders/ord-9/payment-proof/upload-url": () => {
+        counter += 1;
+        return {
+          objectKey: `proofs/ord-9/${counter}.jpg`,
+          uploadUrl: `https://uploads.example/${counter}.jpg`,
+          contentType: "image/jpeg",
+          maximumSizeBytes: 5_000_000,
+        };
+      },
+      "/api/v1/orders/ord-9/payment-proof/complete": (init) => {
+        keys.push(new Headers(init?.headers).get("Idempotency-Key"));
+        return {};
+      },
+    });
+
+    await uploadPaymentProof(authFetch, "ord-9", new Blob(["B"]), "a.jpg", "image/jpeg", { orderId: "ord-9" });
+    await uploadPaymentProof(authFetch, "ord-9", new Blob(["B"]), "a.jpg", "image/jpeg", { orderId: "ord-9" });
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+});
+

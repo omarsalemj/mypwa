@@ -272,6 +272,7 @@ type AppContextValue = {
     order: Pick<Order, "id" | "orderId">,
     file: File,
     retryReason?: string,
+    onProgress?: (percent: number) => void,
   ) => Promise<boolean>;
   fulfilment: "delivery" | "pickup";
   setFulfilment: (mode: "delivery" | "pickup") => void;
@@ -2303,6 +2304,7 @@ export function AppProvider({
       order: Pick<Order, "id" | "orderId">,
       file: File,
       retryReason?: string,
+      onProgress?: (percent: number) => void,
     ): Promise<boolean> => {
       if (!customer || authTransport() !== "live") return false;
       try {
@@ -2315,6 +2317,7 @@ export function AppProvider({
           {
             ...(order.orderId ? { orderId: order.orderId } : {}),
             ...(retryReason ? { retryReason } : {}),
+            ...(onProgress ? { onProgress } : {}),
           },
         );
         setOrders((current) =>

@@ -464,13 +464,65 @@ export function proofErrorMessage(error: unknown): string {
 }
 
 // Sends the receipt image to the order (resolves the UUID from my-orders when needed)
+// One completion key per uploaded object: a retry of the same object reuses it,
+// a new upload gets a new one
+const proofKeys = new Map<string, string>();
+
+export function proofCompletionKey(objectKey: string): string {
+  const existing = proofKeys.get(objectKey);
+  if (existing) return existing;
+  const key = idempotencyKey();
+  if (proofKeys.size > 50) proofKeys.clear();
+  proofKeys.set(objectKey, key);
+  return key;
+}
+
+// The presigned PUT cannot carry a token, so it goes out as XHR to report progress
+function putToStorage(
+  url: string,
+  body: Blob,
+  contentType: string,
+  onProgress?: (percent: number) => void,
+): Promise<number> {
+  // Progress needs XHR; a caller that does not ask for it keeps the plain fetch
+  if (onProgress && typeof XMLHttpRequest === "function") {
+    return new Promise((resolve, reject) => {
+      const request = new XMLHttpRequest();
+      request.open("PUT", url, true);
+      request.setRequestHeader("Content-Type", contentType);
+      request.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) {
+          onProgress?.(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+        }
+      };
+      request.onload = () => resolve(request.status);
+      request.onerror = () => reject(new Error("proof:upload-network"));
+      request.onabort = () => reject(new Error("proof:upload-network"));
+      request.send(body);
+    });
+  }
+  return fetch(url, { method: "PUT", headers: { "Content-Type": contentType }, body }).then(
+    (response) => response.status,
+  );
+}
+
+function alreadyConsumed(error: unknown): boolean {
+  if (!(error instanceof TenantApiError)) return false;
+  const keys = Object.keys(error.errors ?? {}).join(" ");
+  return /AlreadyConsumed/i.test(keys) || error.status === 409;
+}
+
 export async function uploadPaymentProof(
   authFetch: AuthFetch,
   orderNumber: string,
   file: Blob,
   fileName: string,
   contentType: string,
-  options?: { orderId?: string; retryReason?: string },
+  options?: {
+    orderId?: string;
+    retryReason?: string;
+    onProgress?: (percent: number) => void;
+  },
 ): Promise<void> {
   let orderId = options?.orderId;
   if (!orderId) {
@@ -487,36 +539,50 @@ export async function uploadPaymentProof(
     if (!row) throw new Error("proof:order-not-found");
     orderId = row.orderId;
   }
-  const target = await orderApi.proofUploadUrl(
-    orderId,
-    {
-      fileName,
-      contentType,
-      sizeBytes: file.size,
-      ...(options?.retryReason ? { retryReason: options.retryReason } : {}),
-    },
-    authFetch,
-  );
-  if (!target.uploadUrl || !target.objectKey) throw new Error("proof:no-upload-url");
-  if (target.maximumSizeBytes && file.size > target.maximumSizeBytes) {
-    throw new Error("proof:too-large");
+
+  // A presigned URL is single-use and short-lived: one silent re-request covers
+  // the case where it expired between issuing it and the PUT
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const target = await orderApi.proofUploadUrl(
+      orderId,
+      {
+        fileName,
+        contentType,
+        sizeBytes: file.size,
+        ...(options?.retryReason ? { retryReason: options.retryReason } : {}),
+      },
+      authFetch,
+    );
+    if (!target.uploadUrl || !target.objectKey) throw new Error("proof:no-upload-url");
+    if (target.maximumSizeBytes && file.size > target.maximumSizeBytes) {
+      throw new Error("proof:too-large");
+    }
+    const status = await putToStorage(
+      target.uploadUrl,
+      file,
+      target.contentType ?? contentType,
+      options?.onProgress,
+    );
+    if (status === 403 && attempt === 0) continue;
+    if (status < 200 || status >= 300) throw new Error(`proof:upload-${status}`);
+    options?.onProgress?.(100);
+    try {
+      await orderApi.proofComplete(
+        orderId,
+        {
+          objectKey: target.objectKey,
+          ...(options?.retryReason ? { retryReason: options.retryReason } : {}),
+        },
+        authFetch,
+        proofCompletionKey(target.objectKey),
+      );
+    } catch (error) {
+      // A completion the server already recorded is the success this call wanted
+      if (!alreadyConsumed(error)) throw error;
+    }
+    return;
   }
-  // S3 checks the presigned signature: no Authorization header, no credentials
-  const upload = await fetch(target.uploadUrl, {
-    method: "PUT",
-    headers: { "Content-Type": target.contentType ?? contentType },
-    body: file,
-  });
-  if (!upload.ok) throw new Error(`proof:upload-${upload.status}`);
-  await orderApi.proofComplete(
-    orderId,
-    {
-      objectKey: target.objectKey,
-      ...(options?.retryReason ? { retryReason: options.retryReason } : {}),
-    },
-    authFetch,
-    idempotencyKey(),
-  );
+  throw new Error("proof:upload-403");
 }
 
 // Re-exported for the screens that only need to read a status name
