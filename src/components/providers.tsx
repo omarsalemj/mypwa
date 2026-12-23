@@ -31,7 +31,9 @@ import {
 } from "@/lib/account-data";
 import { translate, type Lang, type Vars } from "@/lib/i18n";
 import { storageKeys } from "@/lib/storage";
-import { canonicalOrderRef } from "@/lib/order-ref";
+import { canonicalOrderRef, sameOrderRef } from "@/lib/order-ref";
+import { isTerminalOrderStatus, normalizeOrderStatus } from "@/lib/orders-types";
+import { subscribeOrderUpdates } from "@/lib/order-events";
 import {
   apiConfigured,
   apiUrl,
@@ -60,6 +62,7 @@ import {
   idempotencyKey,
   loyaltyErrorMessage as loyaltyDiscountMessage,
   orderApi,
+  paymentStatusCodeOf,
   ProfileIncompleteError,
   proofErrorMessage,
   uploadPaymentProof,
@@ -1417,6 +1420,46 @@ export function AppProvider({
       cancelled = true;
     };
   }, [ready, customer, sessionStatus, authFetch, lang, setOrders]);
+
+  // A pushed order update lands on the card the customer is already looking at,
+  // and a rejected receipt says so where the customer will see it
+  useEffect(() => {
+    return subscribeOrderUpdates((event) => {
+      const matches = (order: Order) =>
+        sameOrderRef(order.id, event.orderId) ||
+        sameOrderRef(order.orderId, event.orderId) ||
+        (event.orderNumber ? sameOrderRef(order.id, event.orderNumber) : false);
+      setOrders((current) =>
+        current.map((order) => {
+          if (!matches(order)) return order;
+          const status = event.status ? normalizeOrderStatus(event.status) : null;
+          return {
+            ...order,
+            ...(status ? { apiStatus: status, status: isTerminalOrderStatus(status) ? "delivered" : "preparing" } : {}),
+            ...(event.status ? { isActive: !isTerminalOrderStatus(event.status) } : {}),
+            ...(event.paymentStatus
+              ? { paymentStatus: paymentStatusCodeOf(event.paymentStatus) }
+              : {}),
+            ...(event.requiresPaymentProofAction ? { requiresPaymentProofAction: true } : {}),
+            ...(event.paymentStatus && event.paymentStatus !== "ProofRejected"
+              ? { requiresPaymentProofAction: event.requiresPaymentProofAction }
+              : {}),
+          } as Order;
+        }),
+      );
+      if (event.paymentStatus === "ProofRejected") {
+        toast(
+          t(
+            event.rejectionReason
+              ? "الإيصال اترفض: {reason} — ارفع صورة تانية من صفحة الطلب"
+              : "الإيصال اترفض — ارفع صورة تانية من صفحة الطلب",
+            event.rejectionReason ? { reason: event.rejectionReason } : undefined,
+          ),
+          "error",
+        );
+      }
+    });
+  }, [setOrders, t, toast]);
 
   const loadMoreOrders = useCallback(() => {
     setOrderHistory((current) => {

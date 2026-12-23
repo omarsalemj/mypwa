@@ -14,11 +14,15 @@ import type { CustomerNotificationItem } from "@/lib/tenant-notifications";
 
 export const CUSTOMER_NOTIFICATIONS_HUB_PATH = "/hubs/customer-notifications";
 export const CUSTOMER_NOTIFICATION_EVENT = "CustomerNotificationReceived";
+// A status change on one of this customer's orders
+export const CUSTOMER_ORDER_UPDATED_EVENT = "CustomerOrderUpdated";
 
 export type CustomerNotificationHubOptions = {
   /** Fresh customer JWT per (re)connect; the hub's CustomerOnly policy needs it. */
   getAccessToken: () => Promise<string | null>;
   onItem: (item: CustomerNotificationItem) => void;
+  /** A status or payment change on one of this customer's orders. */
+  onOrderUpdated?: (payload: unknown) => void;
   /** Called after a reconnect so the feed can catch up on missed events. */
   onReconnected: () => void | Promise<void>;
 };
@@ -41,6 +45,12 @@ export function startCustomerNotificationHub(
   connection.on(CUSTOMER_NOTIFICATION_EVENT, (item: CustomerNotificationItem) => {
     options.onItem(item);
   });
+
+  if (options.onOrderUpdated) {
+    connection.on(CUSTOMER_ORDER_UPDATED_EVENT, (payload: unknown) => {
+      options.onOrderUpdated?.(payload);
+    });
+  }
 
   connection.onreconnected(() => {
     void options.onReconnected();

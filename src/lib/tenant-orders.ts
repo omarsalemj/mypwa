@@ -384,7 +384,7 @@ export const PAYMENT_STATUS_CODES = {
   Voided: 7,
 } as const;
 
-function paymentStatusCodeOf(raw: string | null | undefined): number {
+export function paymentStatusCodeOf(raw: string | null | undefined): number {
   const status = normalizePaymentStatus(raw);
   return status ? PAYMENT_STATUS_CODES[status] : 0;
 }

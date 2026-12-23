@@ -2488,3 +2488,65 @@ describe("AppProvider — order history paging", () => {
     page.mockRestore();
   });
 });
+
+describe("AppProvider — a pushed order update", () => {
+  const row = (orderId: string, overrides: Record<string, unknown> = {}) => ({
+    orderId, orderNumber: `#ORD-${orderId}`, displayOrderNumber: `#ORD-${orderId}`,
+    status: "Preparing", fulfilmentType: "Delivery", branchId: "b1", total: 100, deliveryFee: 20,
+    paymentMethod: "InstaPay", paymentStatus: "AwaitingProof",
+    createdAtUtc: "2026-12-22T10:00:00Z", createdAtLocal: "2026-12-22T12:00:00",
+    leadItemTitleAr: "طاسة بيض", leadItemTitleEn: "Egg skillet", leadImageUrl: null,
+    itemsSummaryAr: null, itemsSummaryEn: null, totalItemsQuantity: 1,
+    estimatedArrivalMinMinutes: null, estimatedArrivalMaxMinutes: null,
+    isActiveOrder: true, canTrack: true, canReorder: false,
+    requiresPaymentProofAction: true, paymentExpiresAtUtc: null, ...overrides,
+  });
+
+  async function liveWithHistory(items: unknown[]) {
+    apiMode.transport = "live";
+    api.fetchBranding.mockResolvedValue({ notModified: true, branding: null, etag: null });
+    api.refreshSession.mockResolvedValue(tokenPair());
+    const { orderApi } = await import("@/lib/tenant-orders");
+    const page = vi.spyOn(orderApi, "myOrdersPage").mockResolvedValue({
+      items, totalCount: items.length, activeOrdersCount: items.length, pastOrdersCount: 0,
+      page: 1, pageSize: 10, totalPages: 1, hasPreviousPage: false, hasNextPage: false,
+    } as never);
+    const harness = await seededApp();
+    act(() => harness.result.current.login(sessionPayload()));
+    await waitFor(() => expect(harness.result.current.orders.length).toBe(items.length));
+    return { ...harness, page };
+  }
+
+  it("applies a status change to the matching card, once", async () => {
+    const { emitOrderUpdate, parseOrderUpdate, resetOrderUpdates } = await import("@/lib/order-events");
+    resetOrderUpdates();
+    const { result } = await liveWithHistory([row("77")]);
+    expect(result.current.orders[0].apiStatus).toBe("Preparing");
+
+    const event = parseOrderUpdate({
+      eventId: "evt-77", orderId: "77", status: "OutForDelivery", paymentStatus: "PaymentConfirmed",
+    })!;
+    act(() => { emitOrderUpdate(event); });
+    await waitFor(() => expect(result.current.orders[0].apiStatus).toBe("OutForDelivery"));
+    expect(result.current.orders[0].paymentStatus).toBe(3);
+
+    // The hub can replay after a reconnect; the second delivery changes nothing
+    const before = result.current.orders[0].apiStatus;
+    act(() => { emitOrderUpdate(event); });
+    expect(result.current.orders[0].apiStatus).toBe(before);
+  });
+
+  it("says a rejected receipt was rejected", async () => {
+    const { emitOrderUpdate, parseOrderUpdate, resetOrderUpdates } = await import("@/lib/order-events");
+    resetOrderUpdates();
+    const { result } = await liveWithHistory([row("88")]);
+    act(() => {
+      emitOrderUpdate(parseOrderUpdate({
+        eventId: "evt-88", orderId: "88", paymentStatus: "ProofRejected",
+        requiresPaymentProofAction: true, rejectionReason: "الصورة مش واضحة",
+      })!);
+    });
+    await waitFor(() => expect(result.current.orders[0].paymentStatus).toBe(4));
+    expect(result.current.orders[0].requiresPaymentProofAction).toBe(true);
+  });
+});
