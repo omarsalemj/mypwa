@@ -77,6 +77,14 @@ export type Order = {
   paymentExpiresAtUtc?: string;
   estimatedArrivalMinutes?: number;
   canTrack?: boolean;
+  // What the tenant says the card should show and offer
+  leadTitle?: string;
+  leadImage?: string;
+  itemsSummary?: string;
+  createdAtLocal?: string;
+  canReorder?: boolean;
+  requiresPaymentProofAction?: boolean;
+  isActive?: boolean;
 };
 
 export type Branch = {

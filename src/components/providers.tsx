@@ -109,6 +109,18 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import { LoadingIndicator } from "@/components/loading-indicator";
 import { addressApi } from "@/lib/tenant-addresses";
 
+// One page of order history, as the tenant pages it
+export type OrderHistory = {
+  total: number;
+  active: number;
+  past: number;
+  hasMore: boolean;
+  loading: boolean;
+};
+
+const EMPTY_ORDER_HISTORY: OrderHistory = { total: 0, active: 0, past: 0, hasMore: false, loading: false };
+const ORDERS_PAGE_SIZE = 10;
+
 // The tenant's own arrival window when it gave one, else the screen's default
 function etaLabel(
   arrival: CheckoutArrivalEta | null,
@@ -265,6 +277,10 @@ type AppContextValue = {
   deliveryDetails: DeliveryDetails;
   updateDeliveryDetails: (patch: Partial<DeliveryDetails>) => void;
   orders: Order[];
+  /** The tenant's own history counts and paging, once it has answered. */
+  orderHistory: OrderHistory;
+  /** Asks for the next page of history and appends it. */
+  loadMoreOrders: () => void;
   /** Places the order on the tenant API when a customer is signed in. */
   placeOrder: (paymentMethod: PaymentMethodId, proof?: File | null) => Promise<Order | null>;
   /** Uploads or re-uploads a payment proof image for an existing live order. */
@@ -1336,7 +1352,39 @@ export function AppProvider({
     setSelectedAddressId,
   ]);
 
-  // Order history is the tenant's too: the dashboard is the record of what was //
+  // Order history is the tenant's too: the dashboard is the record of what was
+  const [orderHistory, setOrderHistory] = useState<OrderHistory>(EMPTY_ORDER_HISTORY);
+  const orderPageRef = useRef(1);
+
+  const loadOrders = useCallback(
+    async (page: number, mode: "replace" | "append") => {
+      setOrderHistory((current) => ({ ...current, loading: true }));
+      try {
+        const remote = await orderApi.myOrdersPage(authFetch, {
+          pageNumber: page,
+          pageSize: ORDERS_PAGE_SIZE,
+        });
+        const mapped = customerOrders(remote.items, lang);
+        setOrders((current) => {
+          if (mode === "replace") return mapped;
+          const seen = new Set(current.map((entry) => entry.id));
+          return [...current, ...mapped.filter((entry) => !seen.has(entry.id))];
+        });
+        orderPageRef.current = page;
+        setOrderHistory({
+          total: remote.totalCount,
+          active: remote.activeOrdersCount,
+          past: remote.pastOrdersCount,
+          hasMore: remote.hasNextPage,
+          loading: false,
+        });
+      } catch {
+        setOrderHistory((current) => ({ ...current, loading: false }));
+      }
+    },
+    [authFetch, lang, setOrders],
+  );
+
   useEffect(() => {
     if (
       !ready ||
@@ -1348,21 +1396,34 @@ export function AppProvider({
     const customerId = customer.customerId;
     let cancelled = false;
     setOrders([]);
+    setOrderHistory(EMPTY_ORDER_HISTORY);
+    orderPageRef.current = 1;
     orderApi
-      .myOrders(authFetch)
+      .myOrdersPage(authFetch, { pageNumber: 1, pageSize: ORDERS_PAGE_SIZE })
       .then((remote) => {
-        if (
-          !cancelled &&
-          grantRef.current &&
-          customer?.customerId === customerId
-        )
-          setOrders(customerOrders(remote, lang));
+        if (!cancelled && grantRef.current && customer?.customerId === customerId) {
+          setOrders(customerOrders(remote.items, lang));
+          setOrderHistory({
+            total: remote.totalCount,
+            active: remote.activeOrdersCount,
+            past: remote.pastOrdersCount,
+            hasMore: remote.hasNextPage,
+            loading: false,
+          });
+        }
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
   }, [ready, customer, sessionStatus, authFetch, lang, setOrders]);
+
+  const loadMoreOrders = useCallback(() => {
+    setOrderHistory((current) => {
+      if (current.hasMore && !current.loading) void loadOrders(orderPageRef.current + 1, "append");
+      return current;
+    });
+  }, [loadOrders]);
 
   // An older build kept the refresh token in localStorage
   useEffect(() => {
@@ -2392,6 +2453,8 @@ export function AppProvider({
       deliveryDetails,
       updateDeliveryDetails,
       orders,
+      orderHistory,
+      loadMoreOrders,
       placeOrder,
       submitOrderProof,
       fulfilment,
@@ -2457,6 +2520,8 @@ export function AppProvider({
       deliveryDetails,
       updateDeliveryDetails,
       orders,
+      orderHistory,
+      loadMoreOrders,
       placeOrder,
       submitOrderProof,
       fulfilment,

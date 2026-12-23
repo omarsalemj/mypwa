@@ -30,6 +30,8 @@ const en: Record<string, string> = {
   "الصورة دي مش مقروءة هنا. لو بصيغة HEIC حوّلها لـ JPG وجرب تاني.": "This image cannot be read here. If it is a HEIC, save it as JPG and try again.",
   "مقدرناش نتأكد من حالة الدفع، جرّب تاني.": "We could not check the payment status, please try again.",
   "إجمالي الطلب": "Order total",
+  "اعرض طلبات أقدم": "Show older orders",
+  "جاري التحميل...": "Loading...",
   "إيصالك وصل ومستني مراجعة المطعم": "Your receipt arrived and is waiting for the restaurant",
   "مش محتاج ترفع حاجة تانية، هيتأكد الدفع وتقدر تتابع الطلب من صفحته.": "Nothing else to upload. Payment will be confirmed and you can follow the order from its page.",
   "الدفع متأكد بالفعل": "Payment is already confirmed",

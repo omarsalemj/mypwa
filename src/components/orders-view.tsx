@@ -18,11 +18,17 @@ export function orderDetailHref(order: Pick<Order, "id" | "orderId">): string {
 }
 
 export function OrdersView() {
-  const { t, lang, orders } = useApp();
+  const { t, lang, orders, orderHistory, loadMoreOrders } = useApp();
   const reorderOrder = useReorder();
 
-  const current = orders.filter((order) => order.status === "preparing");
-  const previous = orders.filter((order) => order.status === "delivered");
+  // The tenant decides which orders are live; only a local demo order falls back
+  // to the two states the demo data has
+  const isActive = (order: Order) => order.isActive ?? order.status === "preparing";
+  const current = orders.filter(isActive);
+  const previous = orders.filter((order) => !isActive(order));
+  // A screen rendered without the provider's counts still says something true
+  const activeCount = orderHistory?.active || current.length;
+  const pastCount = orderHistory?.past || previous.length;
   const display = (value: string | number) => (lang === "ar" ? toArabicDigits(value) : String(value));
 
   const reorder = (order: Order) => {
@@ -32,7 +38,7 @@ export function OrdersView() {
 
   const renderOrder = (order: Order, index: number) => {
     const key = `${order.id}-${index}`;
-    const isCurrent = order.status === "preparing";
+    const isCurrent = isActive(order);
     // An API order carries the tenant's own status; a local demo order only has the two states
     const statusLabel = orderStatusLabel(order.apiStatus as never) ?? t(isCurrent ? "قيد التحضير" : "تم التوصيل");
     const statusTone = order.apiStatus
@@ -67,7 +73,7 @@ export function OrdersView() {
           </div>
         </div>
 
-        {isCurrent && order.paymentStatus === 1 ? (
+        {(order.requiresPaymentProofAction ?? (isCurrent && order.paymentStatus === 1)) ? (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-soft/60 px-3.5 py-2.5 text-[11px]">
             <span className="font-bold text-brand">
               {t("في انتظار رفع إثبات الدفع لتأكيد الطلب")}
@@ -100,7 +106,7 @@ export function OrdersView() {
               {t("التفاصيل")}
               <ReceiptText className="size-4" strokeWidth={1.7} />
             </Link>
-            {isCurrent ? (
+            {(order.canTrack ?? isCurrent) ? (
               <Link
                 href={orderTrackingHref(order, "orders")}
                 className="flex h-9 items-center gap-1.5 rounded-full bg-brand px-4 text-[11px] font-bold text-white transition hover:bg-brand-dark"
@@ -108,7 +114,7 @@ export function OrdersView() {
                 <Truck className="size-3.5" />
                 {t("تتبع الطلب")}
               </Link>
-            ) : (
+            ) : (order.canReorder ?? true) ? (
               <button
                 type="button"
                 onClick={() => reorder(order)}
@@ -117,7 +123,7 @@ export function OrdersView() {
                 <RotateCcw className="size-3.5" />
                 {t("اطلب تاني")}
               </button>
-            )}
+            ) : null}
           </div>
         </div>
       </article>
@@ -149,9 +155,9 @@ export function OrdersView() {
               <div className="flex items-center justify-between">
                 <h2 className="text-lg font-extrabold">{t("طلبك الحالي")}</h2>
                 <span className="text-xs text-muted">
-                  {current.length === 1
+                  {activeCount === 1
                     ? t("طلب واحد")
-                    : t("{count} طلبات", { count: display(current.length) })}
+                    : t("{count} طلبات", { count: display(activeCount) })}
                 </span>
               </div>
               <div className="motion-stagger mt-3 space-y-3">
@@ -168,7 +174,7 @@ export function OrdersView() {
             <section>
               <div className="flex items-center justify-between">
                 <h2 className="text-lg font-extrabold">{t("الطلبات السابقة")}</h2>
-                <span className="text-xs text-muted">{t("آخر {count} طلبات", { count: display(previous.length) })}</span>
+                <span className="text-xs text-muted">{t("آخر {count} طلبات", { count: display(pastCount) })}</span>
               </div>
               <div className="motion-stagger mt-3 space-y-3">
                 {previous.length > 0 ? (
@@ -180,6 +186,19 @@ export function OrdersView() {
                 )}
               </div>
             </section>
+
+            {orderHistory?.hasMore ? (
+              <div className="pt-1 text-center">
+                <button
+                  type="button"
+                  onClick={loadMoreOrders}
+                  disabled={orderHistory?.loading}
+                  className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-6 text-xs font-bold text-brand shadow-soft transition hover:bg-brand-soft disabled:opacity-60"
+                >
+                  {orderHistory?.loading ? t("جاري التحميل...") : t("اعرض طلبات أقدم")}
+                </button>
+              </div>
+            ) : null}
           </div>
         </div>
       </div>

@@ -318,24 +318,58 @@ export function customerOrders(items: CustomerOrderListItem[], lang: "ar" | "en"
         : lang === "ar"
           ? "توصيل"
           : "Delivery";
+    // The tenant names the lead item and writes the line under it; only a card
+    // with neither falls back to the fulfilment label
+    const leadTitle = (lang === "ar" ? item.leadItemTitleAr : item.leadItemTitleEn)?.trim() || "";
+    const summary = (lang === "ar" ? item.itemsSummaryAr : item.itemsSummaryEn)?.trim() || "";
+    const localDate = item.createdAtLocal?.trim() || "";
     return {
       id,
       orderId: item.orderId,
       status: isTerminalOrderStatus(item.status) ? "delivered" : "preparing",
       ...(status ? { apiStatus: status } : {}),
-      title: cancelled ? (lang === "ar" ? `${label} · ملغي` : `${label} · Cancelled`) : label,
-      date: formatOrderDate(item.createdAtUtc, lang),
-      description: displayOrderRef(printed),
+      title: cancelled
+        ? `${leadTitle || label}${lang === "ar" ? " · ملغي" : " · Cancelled"}`
+        : leadTitle || label,
+      date: localDate ? formatLocalStamp(localDate, lang) : formatOrderDate(item.createdAtUtc, lang),
+      description: summary || displayOrderRef(printed),
       total: item.total,
-      image: "/images/burger.webp",
+      image: item.leadImageUrl?.trim() || "/images/burger.webp",
       items: [],
       paymentMethod: paymentMethodIdOf(item.paymentMethod),
       ...(item.paymentStatus ? { paymentStatus: paymentStatusCodeOf(item.paymentStatus) } : {}),
       fulfilment,
       branchId: item.branchId ?? undefined,
       createdAt: Number.isFinite(created) ? created : undefined,
+      // The card follows the tenant's own flags rather than guessing from status
+      isActive: item.isActiveOrder,
+      canTrack: item.canTrack,
+      canReorder: item.canReorder,
+      requiresPaymentProofAction: item.requiresPaymentProofAction,
+      ...(item.paymentExpiresAtUtc ? { paymentExpiresAtUtc: item.paymentExpiresAtUtc } : {}),
+      ...(item.estimatedArrivalMinMinutes !== null && item.estimatedArrivalMaxMinutes !== null
+        ? { estimatedArrivalMinutes: item.estimatedArrivalMaxMinutes }
+        : {}),
+      ...(summary ? { itemsSummary: summary } : {}),
+      ...(localDate ? { createdAtLocal: localDate } : {}),
     };
   });
+}
+
+// The tenant's createdAtLocal is already the restaurant's wall clock: show it as
+// written instead of shifting it into the reader's zone a second time
+export function formatLocalStamp(value: string, lang: "ar" | "en"): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(value.trim());
+  if (!match) return value;
+  const [, year, month, day, hour, minute] = match;
+  const stamp = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
+  if (Number.isNaN(stamp.getTime())) return value;
+  return new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-GB", {
+    day: "numeric",
+    month: "long",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(stamp);
 }
 
 // The local screens still speak the old payment-status codes

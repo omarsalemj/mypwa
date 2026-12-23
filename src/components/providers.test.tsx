@@ -2424,3 +2424,67 @@ describe("AppProvider — placing the order on the tenant API", () => {
     place.mockRestore();
   });
 });
+
+describe("AppProvider — order history paging", () => {
+  const row = (orderId: string, overrides: Record<string, unknown> = {}) => ({
+    orderId,
+    orderNumber: `#ORD-${orderId}`,
+    displayOrderNumber: `#ORD-${orderId}`,
+    status: "Completed",
+    fulfilmentType: "Delivery",
+    branchId: "b1",
+    total: 100,
+    deliveryFee: 20,
+    paymentMethod: "Cash",
+    paymentStatus: "CashDue",
+    createdAtUtc: "2026-12-22T10:00:00Z",
+    createdAtLocal: "2026-12-22T12:00:00",
+    leadItemTitleAr: "طاسة بيض",
+    leadItemTitleEn: "Egg skillet",
+    leadImageUrl: null,
+    itemsSummaryAr: null,
+    itemsSummaryEn: null,
+    totalItemsQuantity: 1,
+    estimatedArrivalMinMinutes: null,
+    estimatedArrivalMaxMinutes: null,
+    isActiveOrder: false,
+    canTrack: false,
+    canReorder: true,
+    requiresPaymentProofAction: false,
+    paymentExpiresAtUtc: null,
+    ...overrides,
+  });
+
+  it("asks for the first page, then appends the next without duplicates", async () => {
+    apiMode.transport = "live";
+    api.fetchBranding.mockResolvedValue({ notModified: true, branding: null, etag: null });
+    api.refreshSession.mockResolvedValue(tokenPair());
+    const { orderApi } = await import("@/lib/tenant-orders");
+    const page = vi.spyOn(orderApi, "myOrdersPage");
+    page.mockResolvedValueOnce({
+      items: [row("1")], totalCount: 2, activeOrdersCount: 0, pastOrdersCount: 2,
+      page: 1, pageSize: 10, totalPages: 2, hasPreviousPage: false, hasNextPage: true,
+    } as never);
+    page.mockResolvedValueOnce({
+      items: [row("1"), row("2")], totalCount: 2, activeOrdersCount: 0, pastOrdersCount: 2,
+      page: 2, pageSize: 10, totalPages: 2, hasPreviousPage: true, hasNextPage: false,
+    } as never);
+
+    const { result } = await seededApp();
+    act(() => result.current.login(sessionPayload()));
+    await waitFor(() => expect(result.current.orders.length).toBe(1));
+    expect(result.current.orderHistory).toMatchObject({ total: 2, past: 2, hasMore: true });
+    expect(page).toHaveBeenCalledWith(expect.anything(), { pageNumber: 1, pageSize: 10 });
+
+    act(() => result.current.loadMoreOrders());
+    await waitFor(() => expect(result.current.orders.length).toBe(2));
+    expect(page).toHaveBeenLastCalledWith(expect.anything(), { pageNumber: 2, pageSize: 10 });
+    expect(result.current.orderHistory.hasMore).toBe(false);
+
+    // Nothing left to ask for: a second tap is a no-op
+    const calls = page.mock.calls.length;
+    act(() => result.current.loadMoreOrders());
+    expect(page.mock.calls.length).toBe(calls);
+    page.mockRestore();
+  });
+});

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   couponApi,
+  customerOrders,
   orderApi,
   checkoutErrorMessage,
   placeOrderErrorMessage,
@@ -343,5 +344,61 @@ describe("error mapping", () => {
     expect(
       couponErrorMessage(new TenantApiError(422, { "Coupon.MinSubTotalNotMet": "x" })),
     ).toContain("الحد الأدنى");
+  });
+});
+
+describe("customerOrders — what the history card shows", () => {
+  const row = {
+    orderId: "ord-1",
+    orderNumber: "#ORD-5521",
+    displayOrderNumber: "#ORD-5521",
+    status: "OutForDelivery",
+    fulfilmentType: "Delivery",
+    branchId: "b1",
+    total: 312,
+    deliveryFee: 30,
+    paymentMethod: "Cash",
+    paymentStatus: "CashDue",
+    createdAtUtc: "2026-12-22T18:05:00Z",
+    createdAtLocal: "2026-12-22T20:05:00",
+    leadItemTitleAr: "طاسة بيض بالجبنة",
+    leadItemTitleEn: "Cheese egg skillet",
+    leadImageUrl: "https://cdn.example/egg.jpg",
+    itemsSummaryAr: "٢ طاسة بيض + ١ جبنة قريش",
+    itemsSummaryEn: "2 egg skillets + 1 cottage cheese",
+    totalItemsQuantity: 3,
+    estimatedArrivalMinMinutes: 25,
+    estimatedArrivalMaxMinutes: 40,
+    isActiveOrder: true,
+    canTrack: true,
+    canReorder: false,
+    requiresPaymentProofAction: false,
+    paymentExpiresAtUtc: null,
+  };
+
+  it("takes the lead item, its image, the summary and the flags from the row", () => {
+    const [order] = customerOrders([row as never], "ar");
+    expect(order.id).toBe("ORD-5521");
+    expect(order.title).toBe("طاسة بيض بالجبنة");
+    expect(order.image).toBe("https://cdn.example/egg.jpg");
+    expect(order.description).toBe("٢ طاسة بيض + ١ جبنة قريش");
+    expect(order.isActive).toBe(true);
+    expect(order.canTrack).toBe(true);
+    expect(order.canReorder).toBe(false);
+    expect(order.estimatedArrivalMinutes).toBe(40);
+  });
+
+  it("prints the tenant's own local time instead of shifting it again", () => {
+    const [order] = customerOrders([row as never], "en");
+    expect(order.createdAtLocal).toBe("2026-12-22T20:05:00");
+    expect(order.date).toContain("22");
+    expect(order.date).toContain("20:05");
+  });
+
+  it("falls back to the fulfilment label when the row has no lead item", () => {
+    const [order] = customerOrders([{ ...row, leadItemTitleAr: null, itemsSummaryAr: null, leadImageUrl: null } as never], "ar");
+    expect(order.title).toBe("توصيل");
+    expect(order.image).toBe("/images/burger.webp");
+    expect(order.description).toBe("#ORD-5521");
   });
 });
