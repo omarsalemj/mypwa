@@ -222,6 +222,20 @@ describe("OrderDetailView — the receipt view, straight from the order payload"
     expect(screen.queryByRole("link", { name: /إعادة طلب هذه الوجبات/ })).not.toBeInTheDocument();
   });
 
+  it("shows the receipt in a frame that can print it but never run it", async () => {
+    render(<OrderDetailView orderId="order-1" />);
+    const button = await screen.findByRole("button", { name: /عرض الفاتورة الإلكترونية/ });
+    button.click();
+
+    const frame = await screen.findByTitle("الفاتورة الإلكترونية");
+    const sandbox = frame.getAttribute("sandbox") ?? "";
+    expect(sandbox).toContain("allow-same-origin");
+    expect(sandbox).toContain("allow-modals");
+    expect(sandbox).not.toContain("allow-scripts");
+    expect(screen.getByRole("button", { name: "طباعة" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "إغلاق" })).toBeInTheDocument();
+  });
+
   it("asks the server for the receipt as HTML when it is allowed", async () => {
     render(<OrderDetailView orderId="order-1" />);
     const button = await screen.findByRole("button", { name: /عرض الفاتورة الإلكترونية/ });
