@@ -26,6 +26,7 @@ import type { HubConnection } from "@microsoft/signalr";
 import { useApp } from "@/components/providers";
 import { authTransport } from "@/lib/api";
 import { startCustomerNotificationHub } from "@/lib/notifications-realtime";
+import { emitOrderUpdate, parseOrderUpdate } from "@/lib/order-events";
 import {
   notificationsApi,
   notificationText,
@@ -177,9 +178,24 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     const hub = startCustomerNotificationHub({
       getAccessToken,
       onItem: onHubItem,
+      // A pushed status change goes straight to whoever is showing that order;
+      // the bus drops a repeat of an event it already applied
+      onOrderUpdated: (payload) => {
+        const event = parseOrderUpdate(payload);
+        if (event) emitOrderUpdate(event);
+      },
       onReconnected: () => Promise.all([catchUp(), refreshUnreadCount()]).then(() => undefined),
     });
     hubRef.current = hub;
+
+    // A backgrounded tab misses pushes; coming back to it catches the feed up
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        void catchUp();
+        void refreshUnreadCount();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
 
     // Silent path only: permission was granted earlier, so (re)upserting binds
     // this device to the signed-in customer and the current language. The
@@ -198,6 +214,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     }
 
     return () => {
+      document.removeEventListener("visibilitychange", onVisible);
       hubRef.current = null;
       void hub.stop().catch(() => undefined);
     };

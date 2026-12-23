@@ -28,6 +28,7 @@ import type {
   TokenPair,
 } from "@/lib/api";
 import { TenantApiError } from "@/lib/tenant-menu";
+import { ProfileIncompleteError } from "@/lib/tenant-orders";
 import type { CustomerSession } from "@/lib/session";
 
 // The provider talks to the tenant API only when a backend is wired up
@@ -2334,5 +2335,218 @@ describe("AppProvider — branch menu and the cart", () => {
     act(() => result.current.toast("تم", "info"));
     const ok = await screen.findByText("تم");
     expect((ok.previousElementSibling as HTMLElement).querySelector("svg.lucide-check")).not.toBeNull();
+  });
+});
+
+describe("AppProvider — placing the order on the tenant API", () => {
+  async function signedInLive() {
+    apiMode.transport = "live";
+    api.fetchBranding.mockResolvedValue({ notModified: true, branding: null, etag: null });
+    api.refreshSession.mockResolvedValue(tokenPair());
+    const { orderApi } = await import("@/lib/tenant-orders");
+    const place = vi.spyOn(orderApi, "place");
+    // The live transport reads the address book from the tenant, so the account's
+    // saved address has to come from there for a delivery order to name it
+    const { addressApi } = await import("@/lib/tenant-addresses");
+    vi.spyOn(addressApi, "list").mockResolvedValue(savedAddresses);
+    vi.spyOn(addressApi, "default").mockRejectedValue(new Error("none"));
+    vi.spyOn(addressApi, "setDefault").mockImplementation(async (_fetch, id) => ({
+      ...savedAddresses[0],
+      id,
+      isDefault: true,
+    }));
+    const harness = await seededApp();
+    act(() => harness.result.current.login(sessionPayload()));
+    await waitFor(() => expect(harness.result.current.customer).not.toBeNull());
+    await waitFor(() => expect(harness.result.current.addresses.length).toBe(savedAddresses.length));
+    return { place, ...harness };
+  }
+
+  it("sends the whole order: string fulfilment, address labels, per-item add-on ids and offers", async () => {
+    const { place, result } = await signedInLive();
+    place.mockResolvedValue({ orderId: "o-1" } as never);
+    act(() => result.current.selectAddress(savedAddresses[0].id));
+    await waitFor(() => expect(result.current.selectedAddressId).toBe(savedAddresses[0].id));
+    expect(result.current.addresses[0].title).toBe(savedAddresses[0].title);
+    await act(async () => { await result.current.placeOrder("cash"); });
+
+    const payload = place.mock.calls[0][0] as Record<string, unknown>;
+    expect(payload.address).toContain(savedAddresses[0].detail);
+    expect(payload.fulfilmentType).toBe("Delivery");
+    expect(typeof payload.fulfilmentType).toBe("string");
+    expect(payload.addressLabel).toBe(savedAddresses[0].title);
+    expect(payload.placeType).toBe(savedAddresses[0].placeType ?? null);
+    expect(payload.recipientName).toBe(identity.fullName);
+    expect(payload.contactPhone).toBe(identity.phoneNumber);
+    expect(Array.isArray(payload.offers)).toBe(true);
+    const items = payload.items as Array<Record<string, unknown>>;
+    expect(items.length).toBeGreaterThan(0);
+    items.forEach((item) => expect(Array.isArray(item.addOnIds)).toBe(true));
+    place.mockRestore();
+  });
+
+  it("takes the order id, totals, payment window and ETA from the 201, not from the cart", async () => {
+    const { place, result } = await signedInLive();
+    place.mockResolvedValue({
+      orderId: "#ORD-77",
+      orderNumber: "#ORD-77",
+      displayOrderNumber: "#ORD-77",
+      status: "Accepted",
+      total: 412.5,
+      payment: { requiresVerificationProof: true, paymentExpiresAtUtc: "2026-12-22T10:00:00Z" },
+      estimatedArrival: { minMinutes: 30, maxMinutes: 45 },
+    } as never);
+    let placed: Order | null = null;
+    await act(async () => { placed = await result.current.placeOrder("wallet"); });
+
+    expect(placed!.id).toBe("ORD-77");
+    expect(placed!.displayNumber).toBe("#ORD-77");
+    expect(placed!.total).toBe(412.5);
+    expect(placed!.requiresPaymentProof).toBe(true);
+    expect(placed!.paymentExpiresAtUtc).toBe("2026-12-22T10:00:00Z");
+    expect(placed!.eta).toContain("30");
+    expect(placed!.apiStatus).toBe("Accepted");
+    place.mockRestore();
+  });
+
+  it("keeps the idempotency key when the profile gate refuses, so the replay places one order", async () => {
+    const { place, result } = await signedInLive();
+    place.mockRejectedValueOnce(new TenantApiError(403, { "Profile.Incomplete": "incomplete" }));
+    place.mockResolvedValueOnce({ orderId: "o-9" } as never);
+
+    await act(async () => {
+      await expect(result.current.placeOrder("cash")).rejects.toBeInstanceOf(ProfileIncompleteError);
+    });
+    await act(async () => { await result.current.placeOrder("cash"); });
+
+    expect(place).toHaveBeenCalledTimes(2);
+    expect(place.mock.calls[1][2]).toBe(place.mock.calls[0][2]);
+    place.mockRestore();
+  });
+});
+
+describe("AppProvider — order history paging", () => {
+  const row = (orderId: string, overrides: Record<string, unknown> = {}) => ({
+    orderId,
+    orderNumber: `#ORD-${orderId}`,
+    displayOrderNumber: `#ORD-${orderId}`,
+    status: "Completed",
+    fulfilmentType: "Delivery",
+    branchId: "b1",
+    total: 100,
+    deliveryFee: 20,
+    paymentMethod: "Cash",
+    paymentStatus: "CashDue",
+    createdAtUtc: "2026-12-22T10:00:00Z",
+    createdAtLocal: "2026-12-22T12:00:00",
+    leadItemTitleAr: "طاسة بيض",
+    leadItemTitleEn: "Egg skillet",
+    leadImageUrl: null,
+    itemsSummaryAr: null,
+    itemsSummaryEn: null,
+    totalItemsQuantity: 1,
+    estimatedArrivalMinMinutes: null,
+    estimatedArrivalMaxMinutes: null,
+    isActiveOrder: false,
+    canTrack: false,
+    canReorder: true,
+    requiresPaymentProofAction: false,
+    paymentExpiresAtUtc: null,
+    ...overrides,
+  });
+
+  it("asks for the first page, then appends the next without duplicates", async () => {
+    apiMode.transport = "live";
+    api.fetchBranding.mockResolvedValue({ notModified: true, branding: null, etag: null });
+    api.refreshSession.mockResolvedValue(tokenPair());
+    const { orderApi } = await import("@/lib/tenant-orders");
+    const page = vi.spyOn(orderApi, "myOrdersPage");
+    page.mockResolvedValueOnce({
+      items: [row("1")], totalCount: 2, activeOrdersCount: 0, pastOrdersCount: 2,
+      page: 1, pageSize: 10, totalPages: 2, hasPreviousPage: false, hasNextPage: true,
+    } as never);
+    page.mockResolvedValueOnce({
+      items: [row("1"), row("2")], totalCount: 2, activeOrdersCount: 0, pastOrdersCount: 2,
+      page: 2, pageSize: 10, totalPages: 2, hasPreviousPage: true, hasNextPage: false,
+    } as never);
+
+    const { result } = await seededApp();
+    act(() => result.current.login(sessionPayload()));
+    await waitFor(() => expect(result.current.orders.length).toBe(1));
+    expect(result.current.orderHistory).toMatchObject({ total: 2, past: 2, hasMore: true });
+    expect(page).toHaveBeenCalledWith(expect.anything(), { pageNumber: 1, pageSize: 10 });
+
+    act(() => result.current.loadMoreOrders());
+    await waitFor(() => expect(result.current.orders.length).toBe(2));
+    expect(page).toHaveBeenLastCalledWith(expect.anything(), { pageNumber: 2, pageSize: 10 });
+    expect(result.current.orderHistory.hasMore).toBe(false);
+
+    // Nothing left to ask for: a second tap is a no-op
+    const calls = page.mock.calls.length;
+    act(() => result.current.loadMoreOrders());
+    expect(page.mock.calls.length).toBe(calls);
+    page.mockRestore();
+  });
+});
+
+describe("AppProvider — a pushed order update", () => {
+  const row = (orderId: string, overrides: Record<string, unknown> = {}) => ({
+    orderId, orderNumber: `#ORD-${orderId}`, displayOrderNumber: `#ORD-${orderId}`,
+    status: "Preparing", fulfilmentType: "Delivery", branchId: "b1", total: 100, deliveryFee: 20,
+    paymentMethod: "InstaPay", paymentStatus: "AwaitingProof",
+    createdAtUtc: "2026-12-22T10:00:00Z", createdAtLocal: "2026-12-22T12:00:00",
+    leadItemTitleAr: "طاسة بيض", leadItemTitleEn: "Egg skillet", leadImageUrl: null,
+    itemsSummaryAr: null, itemsSummaryEn: null, totalItemsQuantity: 1,
+    estimatedArrivalMinMinutes: null, estimatedArrivalMaxMinutes: null,
+    isActiveOrder: true, canTrack: true, canReorder: false,
+    requiresPaymentProofAction: true, paymentExpiresAtUtc: null, ...overrides,
+  });
+
+  async function liveWithHistory(items: unknown[]) {
+    apiMode.transport = "live";
+    api.fetchBranding.mockResolvedValue({ notModified: true, branding: null, etag: null });
+    api.refreshSession.mockResolvedValue(tokenPair());
+    const { orderApi } = await import("@/lib/tenant-orders");
+    const page = vi.spyOn(orderApi, "myOrdersPage").mockResolvedValue({
+      items, totalCount: items.length, activeOrdersCount: items.length, pastOrdersCount: 0,
+      page: 1, pageSize: 10, totalPages: 1, hasPreviousPage: false, hasNextPage: false,
+    } as never);
+    const harness = await seededApp();
+    act(() => harness.result.current.login(sessionPayload()));
+    await waitFor(() => expect(harness.result.current.orders.length).toBe(items.length));
+    return { ...harness, page };
+  }
+
+  it("applies a status change to the matching card, once", async () => {
+    const { emitOrderUpdate, parseOrderUpdate, resetOrderUpdates } = await import("@/lib/order-events");
+    resetOrderUpdates();
+    const { result } = await liveWithHistory([row("77")]);
+    expect(result.current.orders[0].apiStatus).toBe("Preparing");
+
+    const event = parseOrderUpdate({
+      eventId: "evt-77", orderId: "77", status: "OutForDelivery", paymentStatus: "PaymentConfirmed",
+    })!;
+    act(() => { emitOrderUpdate(event); });
+    await waitFor(() => expect(result.current.orders[0].apiStatus).toBe("OutForDelivery"));
+    expect(result.current.orders[0].paymentStatus).toBe(3);
+
+    // The hub can replay after a reconnect; the second delivery changes nothing
+    const before = result.current.orders[0].apiStatus;
+    act(() => { emitOrderUpdate(event); });
+    expect(result.current.orders[0].apiStatus).toBe(before);
+  });
+
+  it("says a rejected receipt was rejected", async () => {
+    const { emitOrderUpdate, parseOrderUpdate, resetOrderUpdates } = await import("@/lib/order-events");
+    resetOrderUpdates();
+    const { result } = await liveWithHistory([row("88")]);
+    act(() => {
+      emitOrderUpdate(parseOrderUpdate({
+        eventId: "evt-88", orderId: "88", paymentStatus: "ProofRejected",
+        requiresPaymentProofAction: true, rejectionReason: "الصورة مش واضحة",
+      })!);
+    });
+    await waitFor(() => expect(result.current.orders[0].paymentStatus).toBe(4));
+    expect(result.current.orders[0].requiresPaymentProofAction).toBe(true);
   });
 });

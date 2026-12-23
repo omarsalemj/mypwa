@@ -70,6 +70,21 @@ export type Order = {
   branchId?: string;
   address?: string;
   createdAt?: number;
+  // The printed reference the tenant shows the customer (#ORD-…)
+  displayNumber?: string;
+  // The server's own answer to "does this payment need a receipt upload"
+  requiresPaymentProof?: boolean;
+  paymentExpiresAtUtc?: string;
+  estimatedArrivalMinutes?: number;
+  canTrack?: boolean;
+  // What the tenant says the card should show and offer
+  leadTitle?: string;
+  leadImage?: string;
+  itemsSummary?: string;
+  createdAtLocal?: string;
+  canReorder?: boolean;
+  requiresPaymentProofAction?: boolean;
+  isActive?: boolean;
 };
 
 export type Branch = {

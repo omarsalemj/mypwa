@@ -13,14 +13,24 @@ export function DeliveryView() {
   const {
     count,
     t,
+    lang,
     addresses,
     selectedAddressId,
     setFulfilment,
     deliveryDetails,
     updateDeliveryDetails,
+    deliveryFee,
+    checkoutQuote,
   } = useApp();
   const [pickerOpen, setPickerOpen] = useState(false);
   const selected = addresses.find((address) => address.id === selectedAddressId) ?? null;
+  // The tenant's estimate for this cart, once it has quoted one
+  const arrivalWindow = checkoutQuote?.estimatedArrival ?? null;
+  const arrival = arrivalWindow
+    ? lang === "ar"
+      ? `${arrivalWindow.minMinutes} - ${arrivalWindow.maxMinutes} دقيقة`
+      : `${arrivalWindow.minMinutes} - ${arrivalWindow.maxMinutes} min`
+    : null;
   const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -187,11 +197,16 @@ export function DeliveryView() {
           <div className="card flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-[11px] font-semibold lg:px-5">
             <span className="flex items-center gap-2 text-muted">
               <Clock3 className="size-4 text-brand" />
-              {t("وقت التوصيل المتوقع: 30 - 45 دقيقة")}
+              {/* The server's own window; a screen without a quote says nothing */}
+              {arrival
+                ? `${t("وقت التوصيل المتوقع")}: ${arrival}`
+                : t("وقت التوصيل المتوقع")}
             </span>
             <span className="flex items-center gap-2 text-muted">
               <Bike className="size-4 text-brand" />
-              {t("رسوم التوصيل")}: 30 {t("جنيه")} — {itemsLabel(count, t)}
+              {t("رسوم التوصيل")}:{" "}
+              {deliveryFee === null ? t("تُحدد حسب العنوان") : `${deliveryFee} ${t("جنيه")}`} —{" "}
+              {itemsLabel(count, t)}
             </span>
           </div>
 

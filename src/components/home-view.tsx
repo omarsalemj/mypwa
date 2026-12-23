@@ -165,7 +165,7 @@ export function HomeView({ seed }: { seed?: HomeSeed | null }) {
         <SectionTitle
           title="الاقسام"
           icon={<LayoutGrid className="size-5 text-brand lg:size-6" />}
-          action={{ label: `عرض كل الأصناف (${homeCategories.length})`, href: "/categories" }}
+          action={{ label: t("عرض كل الأصناف ({count})", { count: homeCategories.length }), href: "/categories" }}
         />
 
         {/* Phones scroll the rail edge to edge */}

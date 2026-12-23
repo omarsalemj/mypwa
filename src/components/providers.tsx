@@ -31,6 +31,9 @@ import {
 } from "@/lib/account-data";
 import { translate, type Lang, type Vars } from "@/lib/i18n";
 import { storageKeys } from "@/lib/storage";
+import { canonicalOrderRef, sameOrderRef } from "@/lib/order-ref";
+import { isTerminalOrderStatus, normalizeOrderStatus } from "@/lib/orders-types";
+import { subscribeOrderUpdates } from "@/lib/order-events";
 import {
   apiConfigured,
   apiUrl,
@@ -59,6 +62,8 @@ import {
   idempotencyKey,
   loyaltyErrorMessage as loyaltyDiscountMessage,
   orderApi,
+  paymentStatusCodeOf,
+  ProfileIncompleteError,
   proofErrorMessage,
   uploadPaymentProof,
 } from "@/lib/tenant-orders";
@@ -69,6 +74,8 @@ import {
   type CheckoutAppliedLoyaltyReward,
   type CheckoutAppliedOffer,
   type PlaceOrderRequest,
+  type PlaceOrderResponse,
+  type CheckoutArrivalEta,
   type PreviewOrderRequest,
   type PreviewOrderResponse,
 } from "@/lib/orders-types";
@@ -105,6 +112,33 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import { LoadingIndicator } from "@/components/loading-indicator";
 import { addressApi } from "@/lib/tenant-addresses";
 
+// One page of order history, as the tenant pages it
+export type OrderHistory = {
+  total: number;
+  active: number;
+  past: number;
+  hasMore: boolean;
+  loading: boolean;
+};
+
+const EMPTY_ORDER_HISTORY: OrderHistory = { total: 0, active: 0, past: 0, hasMore: false, loading: false };
+const ORDERS_PAGE_SIZE = 10;
+
+// The tenant's own arrival window when it gave one, else the screen's default
+function etaLabel(
+  arrival: CheckoutArrivalEta | null,
+  fulfilment: "delivery" | "pickup",
+  lang: Lang,
+): string {
+  if (arrival && Number.isFinite(arrival.minMinutes) && Number.isFinite(arrival.maxMinutes)) {
+    return lang === "ar"
+      ? `${arrival.minMinutes} - ${arrival.maxMinutes} دقيقة`
+      : `${arrival.minMinutes} - ${arrival.maxMinutes} min`;
+  }
+  if (lang !== "ar") return fulfilment === "delivery" ? "25 - 35 min" : "20 - 30 min";
+  return fulfilment === "delivery" ? "25 - 35 دقيقة" : "20 - 30 دقيقة";
+}
+
 export type CartLine = {
   key: string;
   productId: string;
@@ -112,6 +146,8 @@ export type CartLine = {
   price: number;
   size?: string;
   extras?: string[];
+  // The menu's own add-on ids for the same extras, which is what the order API takes
+  addOnIds?: string[];
   note?: string;
 };
 
@@ -119,6 +155,7 @@ type AddOptions = {
   qty?: number;
   size?: string;
   extras?: string[];
+  addOnIds?: string[];
   note?: string;
   price: number;
 };
@@ -243,6 +280,10 @@ type AppContextValue = {
   deliveryDetails: DeliveryDetails;
   updateDeliveryDetails: (patch: Partial<DeliveryDetails>) => void;
   orders: Order[];
+  /** The tenant's own history counts and paging, once it has answered. */
+  orderHistory: OrderHistory;
+  /** Asks for the next page of history and appends it. */
+  loadMoreOrders: () => void;
   /** Places the order on the tenant API when a customer is signed in. */
   placeOrder: (paymentMethod: PaymentMethodId, proof?: File | null) => Promise<Order | null>;
   /** Uploads or re-uploads a payment proof image for an existing live order. */
@@ -250,6 +291,7 @@ type AppContextValue = {
     order: Pick<Order, "id" | "orderId">,
     file: File,
     retryReason?: string,
+    onProgress?: (percent: number) => void,
   ) => Promise<boolean>;
   fulfilment: "delivery" | "pickup";
   setFulfilment: (mode: "delivery" | "pickup") => void;
@@ -1313,7 +1355,39 @@ export function AppProvider({
     setSelectedAddressId,
   ]);
 
-  // Order history is the tenant's too: the dashboard is the record of what was //
+  // Order history is the tenant's too: the dashboard is the record of what was
+  const [orderHistory, setOrderHistory] = useState<OrderHistory>(EMPTY_ORDER_HISTORY);
+  const orderPageRef = useRef(1);
+
+  const loadOrders = useCallback(
+    async (page: number, mode: "replace" | "append") => {
+      setOrderHistory((current) => ({ ...current, loading: true }));
+      try {
+        const remote = await orderApi.myOrdersPage(authFetch, {
+          pageNumber: page,
+          pageSize: ORDERS_PAGE_SIZE,
+        });
+        const mapped = customerOrders(remote.items, lang);
+        setOrders((current) => {
+          if (mode === "replace") return mapped;
+          const seen = new Set(current.map((entry) => entry.id));
+          return [...current, ...mapped.filter((entry) => !seen.has(entry.id))];
+        });
+        orderPageRef.current = page;
+        setOrderHistory({
+          total: remote.totalCount,
+          active: remote.activeOrdersCount,
+          past: remote.pastOrdersCount,
+          hasMore: remote.hasNextPage,
+          loading: false,
+        });
+      } catch {
+        setOrderHistory((current) => ({ ...current, loading: false }));
+      }
+    },
+    [authFetch, lang, setOrders],
+  );
+
   useEffect(() => {
     if (
       !ready ||
@@ -1325,21 +1399,74 @@ export function AppProvider({
     const customerId = customer.customerId;
     let cancelled = false;
     setOrders([]);
+    setOrderHistory(EMPTY_ORDER_HISTORY);
+    orderPageRef.current = 1;
     orderApi
-      .myOrders(authFetch)
+      .myOrdersPage(authFetch, { pageNumber: 1, pageSize: ORDERS_PAGE_SIZE })
       .then((remote) => {
-        if (
-          !cancelled &&
-          grantRef.current &&
-          customer?.customerId === customerId
-        )
-          setOrders(customerOrders(remote, lang));
+        if (!cancelled && grantRef.current && customer?.customerId === customerId) {
+          setOrders(customerOrders(remote.items, lang));
+          setOrderHistory({
+            total: remote.totalCount,
+            active: remote.activeOrdersCount,
+            past: remote.pastOrdersCount,
+            hasMore: remote.hasNextPage,
+            loading: false,
+          });
+        }
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
   }, [ready, customer, sessionStatus, authFetch, lang, setOrders]);
+
+  // A pushed order update lands on the card the customer is already looking at,
+  // and a rejected receipt says so where the customer will see it
+  useEffect(() => {
+    return subscribeOrderUpdates((event) => {
+      const matches = (order: Order) =>
+        sameOrderRef(order.id, event.orderId) ||
+        sameOrderRef(order.orderId, event.orderId) ||
+        (event.orderNumber ? sameOrderRef(order.id, event.orderNumber) : false);
+      setOrders((current) =>
+        current.map((order) => {
+          if (!matches(order)) return order;
+          const status = event.status ? normalizeOrderStatus(event.status) : null;
+          return {
+            ...order,
+            ...(status ? { apiStatus: status, status: isTerminalOrderStatus(status) ? "delivered" : "preparing" } : {}),
+            ...(event.status ? { isActive: !isTerminalOrderStatus(event.status) } : {}),
+            ...(event.paymentStatus
+              ? { paymentStatus: paymentStatusCodeOf(event.paymentStatus) }
+              : {}),
+            ...(event.requiresPaymentProofAction ? { requiresPaymentProofAction: true } : {}),
+            ...(event.paymentStatus && event.paymentStatus !== "ProofRejected"
+              ? { requiresPaymentProofAction: event.requiresPaymentProofAction }
+              : {}),
+          } as Order;
+        }),
+      );
+      if (event.paymentStatus === "ProofRejected") {
+        toast(
+          t(
+            event.rejectionReason
+              ? "الإيصال اترفض: {reason} — ارفع صورة تانية من صفحة الطلب"
+              : "الإيصال اترفض — ارفع صورة تانية من صفحة الطلب",
+            event.rejectionReason ? { reason: event.rejectionReason } : undefined,
+          ),
+          "error",
+        );
+      }
+    });
+  }, [setOrders, t, toast]);
+
+  const loadMoreOrders = useCallback(() => {
+    setOrderHistory((current) => {
+      if (current.hasMore && !current.loading) void loadOrders(orderPageRef.current + 1, "append");
+      return current;
+    });
+  }, [loadOrders]);
 
   // An older build kept the refresh token in localStorage
   useEffect(() => {
@@ -1410,8 +1537,9 @@ export function AppProvider({
       }
       const size = options.size ?? "";
       const extras = options.extras?.length ? [...options.extras].sort() : [];
+      const addOnIds = options.addOnIds?.length ? [...options.addOnIds].sort() : [];
       const note = options.note?.trim() ?? "";
-      const key = [productId, size, extras.join("+"), note]
+      const key = [productId, size, extras.join("+"), addOnIds.join("+"), note]
         .filter(Boolean)
         .join("|");
       setLines((current) => {
@@ -1432,6 +1560,7 @@ export function AppProvider({
             price: options.price,
             size: size || undefined,
             extras: extras.length ? extras : undefined,
+            addOnIds: addOnIds.length ? addOnIds : undefined,
             note: note || undefined,
           },
         ];
@@ -2103,6 +2232,7 @@ export function AppProvider({
       );
       // A signed-in customer's order is placed on the tenant API
       let serverId: string | null = null;
+      let placedOrder: PlaceOrderResponse | null = null;
       let proofFailed = false;
       if (customer && authTransport() === "live") {
         const uuid =
@@ -2125,6 +2255,12 @@ export function AppProvider({
           address: fulfilment === "pickup" ? t(branch?.name ?? "") : deliveryAddress,
           latitude: fulfilment === "delivery" ? (address?.lat ?? null) : null,
           longitude: fulfilment === "delivery" ? (address?.lng ?? null) : null,
+          // The address book's own labels travel with the order so the receipt
+          // and the restaurant's sheet name the drop-off as the customer saved it
+          addressLabel: fulfilment === "delivery" ? (address?.title ?? null) : null,
+          placeType: fulfilment === "delivery" ? (address?.placeType ?? null) : null,
+          recipientName: customer.fullName.trim() ? customer.fullName.trim() : null,
+          contactPhone: customer.phoneNumber.trim() ? customer.phoneNumber.trim() : null,
           items: lines.map((line) => ({
             menuItemId: line.productId,
             itemSizeId:
@@ -2132,7 +2268,12 @@ export function AppProvider({
                 (size) => size.label === line.size,
               )?.id ?? null,
             quantity: line.qty,
-            addOnIds: [],
+            addOnIds: line.addOnIds ?? [],
+          })),
+          // Offers the server already priced into the quote are part of the order
+          offers: (checkoutQuote?.appliedOffers ?? []).map((offer) => ({
+            offerId: offer.offerId,
+            quantity: offer.quantity,
           })),
           customerNotes: orderNote?.trim() ? orderNote.trim() : null,
           paymentMethod: paymentMethodFor(paymentMethod),
@@ -2144,11 +2285,20 @@ export function AppProvider({
           orderAttempt.current = { fingerprint, key: idempotencyKey() };
         }
         placingOrder.current = true;
+        let placed: PlaceOrderResponse | null = null;
         try {
-          const placed = await orderApi.place(payload, authFetch, orderAttempt.current.key);
-          serverId = placed?.orderNumber ? String(placed.orderNumber) : null;
+          placed = await orderApi.place(payload, authFetch, orderAttempt.current.key);
+          const reference = placed?.orderId || placed?.orderNumber || "";
+          serverId = reference ? canonicalOrderRef(reference) : null;
+          placedOrder = placed;
           orderAttempt.current = null;
         } catch (error) {
+          // The profile gate is not a refusal of this order: the customer can
+          // finish their profile and replay the same attempt with the same key
+          if (error instanceof TenantApiError && error.status === 403) {
+            toast(t("لازم تكمّل بيانات حسابك الأول عشان نأكد الطلب"), "info");
+            throw new ProfileIncompleteError();
+          }
           // A rejected order must not empty the cart or pretend it was placed
           // A definite 4xx refusal created no order, so the next try is a new attempt
           if (error instanceof TenantApiError && error.status >= 400 && error.status < 500) {
@@ -2198,9 +2348,9 @@ export function AppProvider({
         description: items
           .map((item) => `${item.qty} ${item.name}`)
           .join(" + "),
-        total: checkoutTotals.total,
+        total: placedOrder ? placedOrder.total : checkoutTotals.total,
         image: products[items[0].productId]?.image ?? "/images/burger.webp",
-        eta: fulfilment === "delivery" ? "25 - 35 دقيقة" : "20 - 30 دقيقة",
+        eta: etaLabel(placedOrder?.estimatedArrival ?? null, fulfilment, lang),
         items,
         paymentMethod,
         ...(serverId && proof ? { paymentStatus: proofFailed ? 1 : 2 } : {}),
@@ -2208,6 +2358,17 @@ export function AppProvider({
         branchId: fulfilment === "pickup" ? branch.id : undefined,
         address: fulfilment === "pickup" ? t(branch.name) : deliveryAddress,
         createdAt: now,
+        // What the server said about this order, kept for the screens that follow
+        ...(placedOrder?.status ? { apiStatus: placedOrder.status } : {}),
+        ...(placedOrder?.displayOrderNumber
+          ? { displayNumber: placedOrder.displayOrderNumber }
+          : {}),
+        ...(placedOrder?.payment
+          ? { requiresPaymentProof: Boolean(placedOrder.payment.requiresVerificationProof) }
+          : {}),
+        ...(placedOrder?.payment?.paymentExpiresAtUtc
+          ? { paymentExpiresAtUtc: placedOrder.payment.paymentExpiresAtUtc }
+          : {}),
       };
 
       setOrders((current) => [order, ...current]);
@@ -2216,6 +2377,7 @@ export function AppProvider({
     [
       addresses,
       authFetch,
+      checkoutQuote,
       checkoutTotals,
       coupon,
       couponDiscount,
@@ -2246,6 +2408,7 @@ export function AppProvider({
       order: Pick<Order, "id" | "orderId">,
       file: File,
       retryReason?: string,
+      onProgress?: (percent: number) => void,
     ): Promise<boolean> => {
       if (!customer || authTransport() !== "live") return false;
       try {
@@ -2258,6 +2421,7 @@ export function AppProvider({
           {
             ...(order.orderId ? { orderId: order.orderId } : {}),
             ...(retryReason ? { retryReason } : {}),
+            ...(onProgress ? { onProgress } : {}),
           },
         );
         setOrders((current) =>
@@ -2332,6 +2496,8 @@ export function AppProvider({
       deliveryDetails,
       updateDeliveryDetails,
       orders,
+      orderHistory,
+      loadMoreOrders,
       placeOrder,
       submitOrderProof,
       fulfilment,
@@ -2397,6 +2563,8 @@ export function AppProvider({
       deliveryDetails,
       updateDeliveryDetails,
       orders,
+      orderHistory,
+      loadMoreOrders,
       placeOrder,
       submitOrderProof,
       fulfilment,

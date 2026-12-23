@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import {
   ArrowRight,
   Bike,
@@ -24,6 +24,7 @@ import { orderStatusLabel, orderStatusTone } from "@/lib/order-status";
 import { itemsLabel } from "@/lib/plural";
 import { orderBackHref, orderBackLabelKey, orderTrackingHref } from "@/lib/order-links";
 import { useReorder } from "@/components/use-reorder";
+import { useDialogFocus } from "@/hooks/use-dialog-focus";
 import { LoadingIndicator } from "@/components/loading-indicator";
 import { MobilePageHeader } from "@/components/ui";
 import { formatPrice } from "@/lib/data";
@@ -72,6 +73,8 @@ export function OrderDetailView({ orderId }: { orderId: string }) {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [receiptBusy, setReceiptBusy] = useState(false);
+  // The invoice is tenant-authored HTML: it is shown, never executed
+  const [receiptHtml, setReceiptHtml] = useState<string | null>(null);
 
   // Where the user came from: the loyalty ledger tags its rows with ?from=loyalty.
   // A direct visit, a reload or an unknown value falls back to the orders list.
@@ -109,8 +112,7 @@ export function OrderDetailView({ orderId }: { orderId: string }) {
     setReceiptBusy(true);
     try {
       const html = await orderApi.receiptHtml(local?.orderId ?? ref, authFetch);
-      const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
-      window.open(url, "_blank", "noopener,noreferrer");
+      setReceiptHtml(html);
     } catch {
       toast(t("مش قادرين نجيب الفاتورة دلوقتي"), "error");
     } finally {
@@ -409,6 +411,66 @@ export function OrderDetailView({ orderId }: { orderId: string }) {
             {backLabel}
           </Link>
         </div>
+      </div>
+
+      {receiptHtml ? (
+        <ReceiptDialog html={receiptHtml} onClose={() => setReceiptHtml(null)} t={t} />
+      ) : null}
+    </div>
+  );
+}
+
+// The tenant writes the invoice; the frame may lay it out and print it, never run it
+function ReceiptDialog({
+  html,
+  onClose,
+  t,
+}: {
+  html: string;
+  onClose: () => void;
+  t: (key: string) => string;
+}) {
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-0 sm:items-center sm:p-6">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("الفاتورة الإلكترونية")}
+        className="flex h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[26px] bg-white shadow-pop sm:h-[80vh] sm:rounded-[26px]"
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+          <h2 className="flex items-center gap-2 text-sm font-extrabold">
+            <FileText className="size-4 text-brand" />
+            {t("الفاتورة الإلكترونية")}
+          </h2>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => frameRef.current?.contentWindow?.print()}
+              className="h-9 rounded-full bg-brand-soft px-4 text-[11px] font-bold text-brand"
+            >
+              {t("طباعة")}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-9 rounded-full bg-cream-50 px-4 text-[11px] font-bold text-ink/70"
+            >
+              {t("إغلاق")}
+            </button>
+          </div>
+        </div>
+        <iframe
+          ref={frameRef}
+          title={t("الفاتورة الإلكترونية")}
+          srcDoc={html}
+          sandbox="allow-same-origin allow-modals"
+          className="min-h-0 flex-1 border-0 bg-white"
+        />
       </div>
     </div>
   );

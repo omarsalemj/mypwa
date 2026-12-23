@@ -5,7 +5,7 @@ import { LoadingIndicator } from "@/components/loading-indicator";
 import { canonicalOrderRef } from "@/lib/order-ref";
 
 export const metadata: Metadata = {
-  title: "تتبع الطلب",
+  title: "تفاصيل الطلب",
 };
 
 // Order ids are created on the client (localStorage)

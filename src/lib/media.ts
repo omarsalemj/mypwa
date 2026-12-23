@@ -61,3 +61,81 @@ export function setTenantMediaBase(brandingUrl?: string | null): void {
 export function getTenantMediaBase(): string | null {
   return tenantMediaBase;
 }
+
+// A receipt the tenant will accept: longest edge capped, re-encoded to WebP,
+// and under the server's size limit
+export const RECEIPT_MAX_EDGE = 1440;
+export const RECEIPT_MAX_BYTES = 5 * 1024 * 1024;
+
+export type CompressedReceipt = { blob: Blob; name: string; width: number; height: number };
+
+function receiptName(name: string): string {
+  const base = (name || "receipt").replace(/\.[^.]+$/, "").slice(0, 60) || "receipt";
+  return `${base}.webp`;
+}
+
+/**
+ * Re-encodes a picked receipt for upload. Throws "receipt:undecodable" when the
+ * browser cannot read the file (HEIC outside Safari is the usual case), which
+ * the screen turns into "save it as JPG and try again".
+ */
+export async function compressReceiptImage(
+  file: File,
+  options: { maxEdge?: number; maxBytes?: number } = {},
+): Promise<CompressedReceipt> {
+  const maxEdge = options.maxEdge ?? RECEIPT_MAX_EDGE;
+  const maxBytes = options.maxBytes ?? RECEIPT_MAX_BYTES;
+  // No canvas means no re-encode: send the file as it is rather than refuse it
+  if (typeof document === "undefined" || !document.createElement("canvas").getContext("2d")) {
+    return { blob: file, name: file.name, width: 0, height: 0 };
+  }
+  let source: ImageBitmap | HTMLImageElement;
+  let width = 0;
+  let height = 0;
+  try {
+    if (typeof createImageBitmap === "function") {
+      source = await createImageBitmap(file);
+      width = source.width;
+      height = source.height;
+    } else {
+      const url = URL.createObjectURL(file);
+      const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const element = new Image();
+        element.onload = () => resolve(element);
+        element.onerror = () => reject(new Error("receipt:undecodable"));
+        element.src = url;
+      });
+      URL.revokeObjectURL(url);
+      source = image;
+      width = image.naturalWidth;
+      height = image.naturalHeight;
+    }
+  } catch {
+    throw new Error("receipt:undecodable");
+  }
+  if (!width || !height) throw new Error("receipt:undecodable");
+
+  const scale = Math.min(1, maxEdge / Math.max(width, height));
+  const targetWidth = Math.max(1, Math.round(width * scale));
+  const targetHeight = Math.max(1, Math.round(height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = targetWidth;
+  canvas.height = targetHeight;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("receipt:undecodable");
+  context.drawImage(source as CanvasImageSource, 0, 0, targetWidth, targetHeight);
+  if ("close" in source && typeof source.close === "function") source.close();
+
+  const encode = (quality: number) =>
+    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", quality));
+
+  // Start sharp, then trade quality for size until it fits the server's limit
+  let quality = 0.9;
+  let blob = await encode(quality);
+  while (blob && blob.size > maxBytes && quality > 0.4) {
+    quality = Math.round((quality - 0.1) * 10) / 10;
+    blob = await encode(quality);
+  }
+  if (!blob) throw new Error("receipt:undecodable");
+  return { blob, name: receiptName(file.name), width: targetWidth, height: targetHeight };
+}

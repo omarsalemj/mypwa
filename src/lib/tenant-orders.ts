@@ -318,24 +318,58 @@ export function customerOrders(items: CustomerOrderListItem[], lang: "ar" | "en"
         : lang === "ar"
           ? "توصيل"
           : "Delivery";
+    // The tenant names the lead item and writes the line under it; only a card
+    // with neither falls back to the fulfilment label
+    const leadTitle = (lang === "ar" ? item.leadItemTitleAr : item.leadItemTitleEn)?.trim() || "";
+    const summary = (lang === "ar" ? item.itemsSummaryAr : item.itemsSummaryEn)?.trim() || "";
+    const localDate = item.createdAtLocal?.trim() || "";
     return {
       id,
       orderId: item.orderId,
       status: isTerminalOrderStatus(item.status) ? "delivered" : "preparing",
       ...(status ? { apiStatus: status } : {}),
-      title: cancelled ? (lang === "ar" ? `${label} · ملغي` : `${label} · Cancelled`) : label,
-      date: formatOrderDate(item.createdAtUtc, lang),
-      description: displayOrderRef(printed),
+      title: cancelled
+        ? `${leadTitle || label}${lang === "ar" ? " · ملغي" : " · Cancelled"}`
+        : leadTitle || label,
+      date: localDate ? formatLocalStamp(localDate, lang) : formatOrderDate(item.createdAtUtc, lang),
+      description: summary || displayOrderRef(printed),
       total: item.total,
-      image: "/images/burger.webp",
+      image: item.leadImageUrl?.trim() || "/images/burger.webp",
       items: [],
       paymentMethod: paymentMethodIdOf(item.paymentMethod),
       ...(item.paymentStatus ? { paymentStatus: paymentStatusCodeOf(item.paymentStatus) } : {}),
       fulfilment,
       branchId: item.branchId ?? undefined,
       createdAt: Number.isFinite(created) ? created : undefined,
+      // The card follows the tenant's own flags rather than guessing from status
+      isActive: item.isActiveOrder,
+      canTrack: item.canTrack,
+      canReorder: item.canReorder,
+      requiresPaymentProofAction: item.requiresPaymentProofAction,
+      ...(item.paymentExpiresAtUtc ? { paymentExpiresAtUtc: item.paymentExpiresAtUtc } : {}),
+      ...(item.estimatedArrivalMinMinutes !== null && item.estimatedArrivalMaxMinutes !== null
+        ? { estimatedArrivalMinutes: item.estimatedArrivalMaxMinutes }
+        : {}),
+      ...(summary ? { itemsSummary: summary } : {}),
+      ...(localDate ? { createdAtLocal: localDate } : {}),
     };
   });
+}
+
+// The tenant's createdAtLocal is already the restaurant's wall clock: show it as
+// written instead of shifting it into the reader's zone a second time
+export function formatLocalStamp(value: string, lang: "ar" | "en"): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(value.trim());
+  if (!match) return value;
+  const [, year, month, day, hour, minute] = match;
+  const stamp = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
+  if (Number.isNaN(stamp.getTime())) return value;
+  return new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-GB", {
+    day: "numeric",
+    month: "long",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(stamp);
 }
 
 // The local screens still speak the old payment-status codes
@@ -350,7 +384,7 @@ export const PAYMENT_STATUS_CODES = {
   Voided: 7,
 } as const;
 
-function paymentStatusCodeOf(raw: string | null | undefined): number {
+export function paymentStatusCodeOf(raw: string | null | undefined): number {
   const status = normalizePaymentStatus(raw);
   return status ? PAYMENT_STATUS_CODES[status] : 0;
 }
@@ -390,41 +424,56 @@ export function loyaltyErrorMessage(error: unknown): string {
 }
 
 /**
- * The guide's error matrix, as the customer reads it. `error` is whatever the
- * transport threw (TenantApiError for an envelope, anything else for a network
- * failure).
+ * The guide's error matrix in one place: whatever refused the call, the customer
+ * reads one sentence about it. The first error key decides, then the status.
  */
-export function checkoutErrorMessage(error: unknown): string {
-  if (!(error instanceof TenantApiError)) return "تعذر تحديث ملخص الطلب، جرّب تاني";
-  const key = Object.keys(error.errors ?? {})[0] ?? "";
-  if (key.startsWith("Coupon.")) return couponErrorMessage(error);
-  if (key.startsWith("Loyalty.")) return loyaltyErrorMessage(error);
-  if (key.includes("OutOfDeliveryRange") || key.includes("NoServingBranchAvailable"))
+export function orderErrorMessage(
+  error: unknown,
+  fallback = "تعذر إتمام الطلب، جرّب تاني",
+): string {
+  if (!(error instanceof TenantApiError)) return fallback;
+  const keys = Object.keys(error.errors ?? {});
+  const key = keys[0] ?? "";
+  const all = keys.join(" ");
+  if (key.startsWith("Coupon.") || all.includes("Coupon.")) return couponErrorMessage(error);
+  if (key.startsWith("Loyalty.") || all.includes("Loyalty.")) return loyaltyErrorMessage(error);
+  if (all.includes("OutOfDeliveryRange") || all.includes("NoServingBranchAvailable")) {
     return "العنوان ده خارج نطاق التوصيل، اختار عنوان تاني أو استلم من الفرع";
-  if (key.includes("BranchClosed") || key.includes("BranchTemporarilyClosed"))
+  }
+  if (all.includes("BranchClosed") || all.includes("BranchTemporarilyClosed")) {
     return "الفرع مقفول دلوقتي، جرّب تاني بعدين";
-  if (key.includes("ItemNotAvailableForBranch"))
-    return "في صنف في السلة خلص من الفرع، احذفه وكمّل";
-  if (key.includes("Idempotency.RequestInFlight")) return "طلبك بيتبعت، استنى لحظة";
+  }
+  if (all.includes("ItemNotAvailableForBranch")) return "في صنف في السلة خلص من الفرع، احذفه وكمّل";
+  if (all.includes("MinSubTotal") || all.includes("Minimum") || all.includes("MinOrder")) {
+    return "الطلب أقل من الحد الأدنى للطلب ده";
+  }
+  if (all.includes("MaxAttemptsExceeded")) return "استنفدت عدد محاولات رفع الإثبات، اعمل طلب جديد.";
+  if (all.includes("AlreadyConsumed") || all.includes("NotInSubmittableState")) {
+    return "الإيصال ده اترفع أو اتأكد بالفعل.";
+  }
+  if (all.includes("Idempotency.RequestInFlight")) return "طلبك بيتبعت، استنى لحظة";
   if (error.status === 401) return "سجّل دخولك تاني عشان نكمّل";
   if (error.status === 403) return "لازم تكمّل بيانات حسابك الأول";
   if (error.status === 409) return "حصل تعارض في الطلب، حدّث الصفحة وجرّب تاني";
-  return "تعذر تحديث ملخص الطلب، جرّب تاني";
+  return fallback;
 }
 
+/** What the cart and the quote say when they are refused. */
+export function checkoutErrorMessage(error: unknown): string {
+  return orderErrorMessage(error, "تعذر تحديث ملخص الطلب، جرّب تاني");
+}
+
+/** What the customer reads when placing the order fails. */
 export function placeOrderErrorMessage(error: unknown): string {
-  if (error instanceof TenantApiError) {
-    const key = Object.keys(error.errors ?? {})[0] ?? "";
-    if (key.startsWith("Coupon.") || key.startsWith("Loyalty.")) return checkoutErrorMessage(error);
-    if (key.includes("OutOfDeliveryRange")) return checkoutErrorMessage(error);
-    if (key.includes("BranchClosed") || key.includes("BranchTemporarilyClosed"))
-      return "الفرع مقفول دلوقتي، جرّب تاني بعدين";
-    if (key.includes("ItemNotAvailableForBranch"))
-      return "في صنف في السلة خلص من الفرع، احذفه وكمّل";
-    if (error.status === 401) return "سجّل دخولك تاني عشان نكمّل";
-    if (error.status === 403) return "لازم تكمّل بيانات حسابك الأول";
+  return orderErrorMessage(error, "تعذر إتمام الطلب، جرّب تاني");
+}
+
+/** The tenant refused the order because the customer's profile is incomplete. */
+export class ProfileIncompleteError extends Error {
+  constructor() {
+    super("profile-incomplete");
+    this.name = "ProfileIncompleteError";
   }
-  return "تعذر إتمام الطلب، جرّب تاني";
 }
 
 export function proofErrorMessage(error: unknown): string {
@@ -456,13 +505,65 @@ export function proofErrorMessage(error: unknown): string {
 }
 
 // Sends the receipt image to the order (resolves the UUID from my-orders when needed)
+// One completion key per uploaded object: a retry of the same object reuses it,
+// a new upload gets a new one
+const proofKeys = new Map<string, string>();
+
+export function proofCompletionKey(objectKey: string): string {
+  const existing = proofKeys.get(objectKey);
+  if (existing) return existing;
+  const key = idempotencyKey();
+  if (proofKeys.size > 50) proofKeys.clear();
+  proofKeys.set(objectKey, key);
+  return key;
+}
+
+// The presigned PUT cannot carry a token, so it goes out as XHR to report progress
+function putToStorage(
+  url: string,
+  body: Blob,
+  contentType: string,
+  onProgress?: (percent: number) => void,
+): Promise<number> {
+  // Progress needs XHR; a caller that does not ask for it keeps the plain fetch
+  if (onProgress && typeof XMLHttpRequest === "function") {
+    return new Promise((resolve, reject) => {
+      const request = new XMLHttpRequest();
+      request.open("PUT", url, true);
+      request.setRequestHeader("Content-Type", contentType);
+      request.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) {
+          onProgress?.(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+        }
+      };
+      request.onload = () => resolve(request.status);
+      request.onerror = () => reject(new Error("proof:upload-network"));
+      request.onabort = () => reject(new Error("proof:upload-network"));
+      request.send(body);
+    });
+  }
+  return fetch(url, { method: "PUT", headers: { "Content-Type": contentType }, body }).then(
+    (response) => response.status,
+  );
+}
+
+function alreadyConsumed(error: unknown): boolean {
+  if (!(error instanceof TenantApiError)) return false;
+  const keys = Object.keys(error.errors ?? {}).join(" ");
+  return /AlreadyConsumed/i.test(keys) || error.status === 409;
+}
+
 export async function uploadPaymentProof(
   authFetch: AuthFetch,
   orderNumber: string,
   file: Blob,
   fileName: string,
   contentType: string,
-  options?: { orderId?: string; retryReason?: string },
+  options?: {
+    orderId?: string;
+    retryReason?: string;
+    onProgress?: (percent: number) => void;
+  },
 ): Promise<void> {
   let orderId = options?.orderId;
   if (!orderId) {
@@ -479,36 +580,50 @@ export async function uploadPaymentProof(
     if (!row) throw new Error("proof:order-not-found");
     orderId = row.orderId;
   }
-  const target = await orderApi.proofUploadUrl(
-    orderId,
-    {
-      fileName,
-      contentType,
-      sizeBytes: file.size,
-      ...(options?.retryReason ? { retryReason: options.retryReason } : {}),
-    },
-    authFetch,
-  );
-  if (!target.uploadUrl || !target.objectKey) throw new Error("proof:no-upload-url");
-  if (target.maximumSizeBytes && file.size > target.maximumSizeBytes) {
-    throw new Error("proof:too-large");
+
+  // A presigned URL is single-use and short-lived: one silent re-request covers
+  // the case where it expired between issuing it and the PUT
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const target = await orderApi.proofUploadUrl(
+      orderId,
+      {
+        fileName,
+        contentType,
+        sizeBytes: file.size,
+        ...(options?.retryReason ? { retryReason: options.retryReason } : {}),
+      },
+      authFetch,
+    );
+    if (!target.uploadUrl || !target.objectKey) throw new Error("proof:no-upload-url");
+    if (target.maximumSizeBytes && file.size > target.maximumSizeBytes) {
+      throw new Error("proof:too-large");
+    }
+    const status = await putToStorage(
+      target.uploadUrl,
+      file,
+      target.contentType ?? contentType,
+      options?.onProgress,
+    );
+    if (status === 403 && attempt === 0) continue;
+    if (status < 200 || status >= 300) throw new Error(`proof:upload-${status}`);
+    options?.onProgress?.(100);
+    try {
+      await orderApi.proofComplete(
+        orderId,
+        {
+          objectKey: target.objectKey,
+          ...(options?.retryReason ? { retryReason: options.retryReason } : {}),
+        },
+        authFetch,
+        proofCompletionKey(target.objectKey),
+      );
+    } catch (error) {
+      // A completion the server already recorded is the success this call wanted
+      if (!alreadyConsumed(error)) throw error;
+    }
+    return;
   }
-  // S3 checks the presigned signature: no Authorization header, no credentials
-  const upload = await fetch(target.uploadUrl, {
-    method: "PUT",
-    headers: { "Content-Type": target.contentType ?? contentType },
-    body: file,
-  });
-  if (!upload.ok) throw new Error(`proof:upload-${upload.status}`);
-  await orderApi.proofComplete(
-    orderId,
-    {
-      objectKey: target.objectKey,
-      ...(options?.retryReason ? { retryReason: options.retryReason } : {}),
-    },
-    authFetch,
-    idempotencyKey(),
-  );
+  throw new Error("proof:upload-403");
 }
 
 // Re-exported for the screens that only need to read a status name

@@ -58,6 +58,8 @@ export function ProductDetail({ product }: { product: Product }) {
       price: unitPrice,
       size: size?.label,
       extras: customizable ? selectedExtras : undefined,
+      // The menu's add-on ids for the same extras, which the order API takes
+      addOnIds: customizable ? extras : undefined,
       note,
     }, product);
     setSelectedQuantity(0);
