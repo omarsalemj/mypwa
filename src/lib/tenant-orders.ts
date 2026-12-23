@@ -424,26 +424,48 @@ export function loyaltyErrorMessage(error: unknown): string {
 }
 
 /**
- * The guide's error matrix, as the customer reads it. `error` is whatever the
- * transport threw (TenantApiError for an envelope, anything else for a network
- * failure).
+ * The guide's error matrix in one place: whatever refused the call, the customer
+ * reads one sentence about it. The first error key decides, then the status.
  */
-export function checkoutErrorMessage(error: unknown): string {
-  if (!(error instanceof TenantApiError)) return "تعذر تحديث ملخص الطلب، جرّب تاني";
-  const key = Object.keys(error.errors ?? {})[0] ?? "";
-  if (key.startsWith("Coupon.")) return couponErrorMessage(error);
-  if (key.startsWith("Loyalty.")) return loyaltyErrorMessage(error);
-  if (key.includes("OutOfDeliveryRange") || key.includes("NoServingBranchAvailable"))
+export function orderErrorMessage(
+  error: unknown,
+  fallback = "تعذر إتمام الطلب، جرّب تاني",
+): string {
+  if (!(error instanceof TenantApiError)) return fallback;
+  const keys = Object.keys(error.errors ?? {});
+  const key = keys[0] ?? "";
+  const all = keys.join(" ");
+  if (key.startsWith("Coupon.") || all.includes("Coupon.")) return couponErrorMessage(error);
+  if (key.startsWith("Loyalty.") || all.includes("Loyalty.")) return loyaltyErrorMessage(error);
+  if (all.includes("OutOfDeliveryRange") || all.includes("NoServingBranchAvailable")) {
     return "العنوان ده خارج نطاق التوصيل، اختار عنوان تاني أو استلم من الفرع";
-  if (key.includes("BranchClosed") || key.includes("BranchTemporarilyClosed"))
+  }
+  if (all.includes("BranchClosed") || all.includes("BranchTemporarilyClosed")) {
     return "الفرع مقفول دلوقتي، جرّب تاني بعدين";
-  if (key.includes("ItemNotAvailableForBranch"))
-    return "في صنف في السلة خلص من الفرع، احذفه وكمّل";
-  if (key.includes("Idempotency.RequestInFlight")) return "طلبك بيتبعت، استنى لحظة";
+  }
+  if (all.includes("ItemNotAvailableForBranch")) return "في صنف في السلة خلص من الفرع، احذفه وكمّل";
+  if (all.includes("MinSubTotal") || all.includes("Minimum") || all.includes("MinOrder")) {
+    return "الطلب أقل من الحد الأدنى للطلب ده";
+  }
+  if (all.includes("MaxAttemptsExceeded")) return "استنفدت عدد محاولات رفع الإثبات، اعمل طلب جديد.";
+  if (all.includes("AlreadyConsumed") || all.includes("NotInSubmittableState")) {
+    return "الإيصال ده اترفع أو اتأكد بالفعل.";
+  }
+  if (all.includes("Idempotency.RequestInFlight")) return "طلبك بيتبعت، استنى لحظة";
   if (error.status === 401) return "سجّل دخولك تاني عشان نكمّل";
   if (error.status === 403) return "لازم تكمّل بيانات حسابك الأول";
   if (error.status === 409) return "حصل تعارض في الطلب، حدّث الصفحة وجرّب تاني";
-  return "تعذر تحديث ملخص الطلب، جرّب تاني";
+  return fallback;
+}
+
+/** What the cart and the quote say when they are refused. */
+export function checkoutErrorMessage(error: unknown): string {
+  return orderErrorMessage(error, "تعذر تحديث ملخص الطلب، جرّب تاني");
+}
+
+/** What the customer reads when placing the order fails. */
+export function placeOrderErrorMessage(error: unknown): string {
+  return orderErrorMessage(error, "تعذر إتمام الطلب، جرّب تاني");
 }
 
 /** The tenant refused the order because the customer's profile is incomplete. */
@@ -452,21 +474,6 @@ export class ProfileIncompleteError extends Error {
     super("profile-incomplete");
     this.name = "ProfileIncompleteError";
   }
-}
-
-export function placeOrderErrorMessage(error: unknown): string {
-  if (error instanceof TenantApiError) {
-    const key = Object.keys(error.errors ?? {})[0] ?? "";
-    if (key.startsWith("Coupon.") || key.startsWith("Loyalty.")) return checkoutErrorMessage(error);
-    if (key.includes("OutOfDeliveryRange")) return checkoutErrorMessage(error);
-    if (key.includes("BranchClosed") || key.includes("BranchTemporarilyClosed"))
-      return "الفرع مقفول دلوقتي، جرّب تاني بعدين";
-    if (key.includes("ItemNotAvailableForBranch"))
-      return "في صنف في السلة خلص من الفرع، احذفه وكمّل";
-    if (error.status === 401) return "سجّل دخولك تاني عشان نكمّل";
-    if (error.status === 403) return "لازم تكمّل بيانات حسابك الأول";
-  }
-  return "تعذر إتمام الطلب، جرّب تاني";
 }
 
 export function proofErrorMessage(error: unknown): string {

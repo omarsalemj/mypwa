@@ -30,6 +30,7 @@ const en: Record<string, string> = {
   "الصورة دي مش مقروءة هنا. لو بصيغة HEIC حوّلها لـ JPG وجرب تاني.": "This image cannot be read here. If it is a HEIC, save it as JPG and try again.",
   "مقدرناش نتأكد من حالة الدفع، جرّب تاني.": "We could not check the payment status, please try again.",
   "إجمالي الطلب": "Order total",
+  "وقت التوصيل المتوقع": "Estimated delivery",
   "الإيصال اترفض — ارفع صورة تانية من صفحة الطلب": "The receipt was rejected — upload a new one from the order page",
   "الإيصال اترفض: {reason} — ارفع صورة تانية من صفحة الطلب": "Receipt rejected: {reason} — upload a new one from the order page",
   "الفاتورة الإلكترونية": "E-receipt",
