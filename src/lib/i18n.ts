@@ -427,6 +427,7 @@ const en: Record<string, string> = {
   "نوصل طلبك لحد عندك": "Delivered right to your door",
   "أكد عنوانك وبيانات التواصل قبل ما تكمل للدفع.": "Confirm your address and contact details before payment.",
   "عنوان التوصيل": "Delivery address",
+  "ضيفنا": "our guest",
   "تغيير العنوان": "Change address",
   "المنزل": "Home",
   "العمل": "Work",

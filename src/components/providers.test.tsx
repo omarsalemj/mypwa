@@ -609,7 +609,8 @@ describe("AppProvider — checkout details", () => {
       JSON.stringify({ building: 42, name: "ن".repeat(120), phone: null }),
     );
     const { result } = await app();
-    expect(result.current.deliveryDetails.building).toBe("12");
+    // A dropped value falls back to the empty default, not to a made-up flat
+    expect(result.current.deliveryDetails.building).toBe("");
     expect(result.current.deliveryDetails.name).toHaveLength(80);
     expect(typeof result.current.deliveryDetails.phone).toBe("string");
   });
@@ -991,8 +992,13 @@ describe("AppProvider — local account ownership", () => {
   });
 
   it("attaches the data on screen to the signed-in identity when storage has no pointer", async () => {
-    // Storage written before account data had an owner
+    // Storage written before account data had an owner. The identity is the
+    // number the sign-in stored; a device with no number owns no slot.
     localStorage.setItem(storageKeys.auth, "true");
+    localStorage.setItem(
+      storageKeys.profile,
+      JSON.stringify({ ...seedProfile, phone: NORMALIZED }),
+    );
     localStorage.setItem(
       storageKeys.favorites,
       JSON.stringify(["beef-burger"]),
@@ -1000,9 +1006,7 @@ describe("AppProvider — local account ownership", () => {
     const { result } = await app();
 
     await waitFor(() =>
-      expect(localAccount(result.current.profile.phone)?.favorites).toEqual([
-        "beef-burger",
-      ]),
+      expect(localAccount(NORMALIZED)?.favorites).toEqual(["beef-burger"]),
     );
   });
 
@@ -1905,19 +1909,21 @@ describe("AppProvider — tenant API session and branding", () => {
     expect(result.current.profile.email).toBe("keep@example.com");
   });
 
-  it("returns the account to the seeded identity on sign out", async () => {
+  it("returns the account to an empty identity on sign out", async () => {
     const { result } = await app();
 
     act(() => result.current.login(sessionPayload()));
     await waitFor(() => expect(result.current.profile.name).toBe("Nawy Guest"));
 
     act(() => result.current.logout());
-    expect(result.current.profile.name).toBe(user.name);
+    // Nobody is signed in, so nobody's name is on the device
+    expect(result.current.profile.name).toBe("");
+    expect(result.current.profile.phone).toBe("");
     expect(result.current.profile.customerId).toBeUndefined();
     await waitFor(() =>
       expect(
         JSON.parse(localStorage.getItem(storageKeys.profile)!),
-      ).toMatchObject({ name: user.name }),
+      ).toMatchObject({ name: "", phone: "" }),
     );
   });
 
@@ -1927,7 +1933,8 @@ describe("AppProvider — tenant API session and branding", () => {
     const { result } = await app();
     act(() => result.current.login());
     expect(result.current.loggedIn).toBe(true);
-    expect(result.current.profile.name).toBe(user.name);
+    // A flag-only login carries no identity, so it must not invent one
+    expect(result.current.profile.name).toBe("");
     expect(result.current.profile.customerId).toBeUndefined();
   });
 });

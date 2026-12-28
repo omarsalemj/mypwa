@@ -59,4 +59,32 @@ describe("StoreHeader", () => {
     await user.click(toggle);
     await waitFor(() => expect(window.localStorage.getItem("nawy-lang-v1")).toBe('"en"'));
   });
+  it("greets an account with no name as a guest, never with the demo name", async () => {
+    window.localStorage.setItem("nawy-auth-v1", "true");
+    window.localStorage.setItem("nawy-addresses-v1", "[]");
+    renderApp(<StoreHeader />);
+
+    expect(await screen.findByText("مرحبا ضيفنا")).toBeInTheDocument();
+    expect(screen.queryByText(/جميل/)).not.toBeInTheDocument();
+  });
+
+  it("names the address control instead of an address the account does not have", async () => {
+    window.localStorage.setItem("nawy-auth-v1", "true");
+    window.localStorage.setItem("nawy-addresses-v1", "[]");
+    renderApp(<StoreHeader />);
+
+    expect(await screen.findByText("عنوان التوصيل")).toBeInTheDocument();
+    expect(screen.queryByText(/المعادي|المعراج/)).not.toBeInTheDocument();
+  });
+
+  it("uses the customer's own first name and saved address when they exist", async () => {
+    window.localStorage.setItem("nawy-auth-v1", "true");
+    window.localStorage.setItem(
+      "nawy-profile-v1",
+      JSON.stringify({ name: "منى علي", phone: "01000000000", email: "", avatar: "" }),
+    );
+    renderApp(<StoreHeader />);
+
+    expect(await screen.findByText("مرحبا منى")).toBeInTheDocument();
+  });
 });

@@ -7,7 +7,6 @@ import { SearchField } from "@/components/search-field";
 import { LanguageToggle } from "@/components/language-toggle";
 import { LocationPicker } from "@/components/location-picker";
 import { useApp } from "@/components/providers";
-import { user } from "@/lib/data";
 import { loginHref } from "@/lib/routes";
 
 export function StoreHeader({
@@ -19,10 +18,12 @@ export function StoreHeader({
 }) {
   const { t, loggedIn, profile, addresses, selectedAddressId } = useApp();
   const [pickerOpen, setPickerOpen] = useState(false);
-  const firstName = profile.name.trim().split(/\s+/)[0] || user.name;
+  // A name is what the customer gave us; without one they are a guest, not a placeholder
+  const firstName = profile.name.trim().split(/\s+/)[0];
   const selectedAddress =
     addresses.find((address) => address.id === selectedAddressId) ?? null;
-  const location = selectedAddress ? t(selectedAddress.area) : t(user.address);
+  // No address on the account means no address to name, only the control that adds one
+  const location = selectedAddress ? t(selectedAddress.area) : t("عنوان التوصيل");
 
   const locationControl: ReactNode = (
     <>
@@ -32,7 +33,7 @@ export function StoreHeader({
       <div className="text-start">
         <p className="text-[11px] text-muted">
           {loggedIn
-            ? t("مرحبا {name}", { name: firstName })
+            ? t("مرحبا {name}", { name: firstName || t("ضيفنا") })
             : t("تسجيل الدخول")}
         </p>
         <p className="mt-0.5 flex items-center gap-1 text-[13px] font-bold text-ink lg:text-sm">

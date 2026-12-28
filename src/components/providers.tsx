@@ -322,11 +322,12 @@ export const TRANSIENT_REFRESH_RETRY_MS = 30_000;
 // How many of those retries to spend before admitting the session cannot be kept
 export const MAX_TRANSIENT_REFRESH_RETRIES = 3;
 
-// The neutral identity a signed-out device shows
+// The neutral identity a signed-out device shows. A customer's name, phone and
+// email belong to the account that gave them, never to the device they open.
 export const seedProfile: Profile = {
-  name: user.name,
-  phone: user.phone,
-  email: user.email,
+  name: "",
+  phone: "",
+  email: "",
   // No photo ships with an account
   avatar: "",
 };
@@ -336,12 +337,13 @@ const emptyProfile: Profile = { name: "", phone: "", email: "", avatar: "" };
 
 // Decoders: storage is untrusted input, so every domain validates on hydrate
 
+// Nothing about the recipient is known until the customer tells us
 const seedDeliveryDetails: DeliveryDetails = {
-  building: "12",
-  floor: "2",
-  apartment: "8",
-  name: user.name,
-  phone: user.phone,
+  building: "",
+  floor: "",
+  apartment: "",
+  name: "",
+  phone: "",
   instructions: "",
 };
 

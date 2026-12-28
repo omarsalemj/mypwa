@@ -10,7 +10,7 @@ import {
   type AuthErrorCode,
   type CustomerSessionPayload,
 } from "@/lib/api";
-import { seedCart, user as seedUser } from "@/lib/data";
+import { seedCart } from "@/lib/data";
 import { storageKeys } from "@/lib/storage";
 
 const router = vi.hoisted(() => ({ replace: vi.fn() }));
@@ -1694,7 +1694,7 @@ describe("LoginView in a production bundle (no backend configured)", () => {
     );
   });
 
-  it("keeps the seeded name when a returning customer signs in without one", async () => {
+  it("signs a number with no stored name in with no name, not the demo one", async () => {
     const user = userEvent.setup();
     renderApp(<LoginView />);
 
@@ -1710,7 +1710,8 @@ describe("LoginView in a production bundle (no backend configured)", () => {
     );
     const stored = JSON.parse(localStorage.getItem(storageKeys.profile)!);
     expect(stored.phone).toBe("+201099887766");
-    expect(stored.name).toBe(seedUser.name);
+    // A fresh number owns no name, so the device must not hand it the demo one
+    expect(stored.name).toBe("");
   });
 });
 
