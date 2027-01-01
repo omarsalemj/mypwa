@@ -96,6 +96,7 @@ export function StreakCard({ streak }: { streak: NonNullable<LoyaltyDashboard["s
             count: streak.nextMilestone.ordersRemaining,
             bonus: streak.nextMilestone.bonusPoints,
           })}
+          {streak.nextMilestone.grantFreezeShield ? ` · ${t("+ درع حماية")}` : null}
         </p>
       ) : null}
     </section>

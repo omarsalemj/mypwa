@@ -4,6 +4,7 @@ import { Coins, Ticket } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useApp } from "@/components/providers";
 import { useCartPointsPreview } from "@/hooks/use-cart-points-preview";
+import { formatPrice } from "@/lib/data";
 import { rewardDiscountText } from "@/lib/loyalty-copy";
 import {
   checkVoucherEligibility,
@@ -18,7 +19,7 @@ import {
 export function LoyaltyCheckout({ delivery }: { delivery: boolean }) {
   const {
     authFetch, loyaltyEnabled, loggedIn, lang, t, subtotal, lines, productById, coupon, couponDiscount,
-    deliveryFee, rewardRedemptionId, setRewardRedemptionId, loyaltyDashboard, loyaltyDashboardFailed,
+    deliveryFee, rewardRedemptionId, setRewardRedemptionId, loyaltyDashboard, loyaltyDashboardFailed, addItem,
   } = useApp();
   const preview = useCartPointsPreview();
   const [vouchers, setVouchers] = useState<Redemption[]>([]);
@@ -61,6 +62,34 @@ export function LoyaltyCheckout({ delivery }: { delivery: boolean }) {
     })),
     [lines, productById],
   );
+
+  // The free item a voucher names, resolved to the size label the cart stores
+  const freeItemFor = (voucher: Redemption) => {
+    const product = voucher.menuItemId ? productById(voucher.menuItemId) : undefined;
+    if (!product) return null;
+    const size = voucher.itemSizeId
+      ? product.sizes?.find((entry) => entry.id === voucher.itemSizeId)?.label
+      : undefined;
+    if (voucher.itemSizeId && !size) return null;
+    return { product, size };
+  };
+
+  // A free-item voucher whose item is not in the basket yet: the one thing the
+  // customer can fix with a tap instead of hunting the menu
+  const itemMissing = (voucher: Redemption) =>
+    voucher.rewardType === "FreeMenuItem" &&
+    !cartItems.some(
+      (item) =>
+        item.menuItemId === voucher.menuItemId &&
+        (voucher.itemSizeId == null || item.itemSizeId === voucher.itemSizeId),
+    );
+
+  const addFreeItem = (voucher: Redemption) => {
+    const free = freeItemFor(voucher);
+    if (!free || !voucher.menuItemId) return;
+    addItem(voucher.menuItemId, { price: free.product.price, size: free.size }, free.product);
+    setRewardRedemptionId(voucher.id);
+  };
 
   const checks = useMemo(
     () => vouchers.map((voucher) => ({
@@ -147,8 +176,19 @@ export function LoyaltyCheckout({ delivery }: { delivery: boolean }) {
                         ? picked
                           ? t("مطبّقة على طلبك")
                           : t("متاحة للاستخدام")
-                        : t(result.reason)}
+                        : !result.ok && result.shortfall != null
+                          ? t("باقي {amount} جنيه للحد الأدنى", { amount: formatPrice(result.shortfall) })
+                          : t(result.reason)}
                     </span>
+                    {!result.ok && !picked && itemMissing(voucher) && freeItemFor(voucher) ? (
+                      <button
+                        type="button"
+                        onClick={() => addFreeItem(voucher)}
+                        className="mt-1.5 inline-flex h-8 items-center rounded-full bg-brand-soft px-3 text-[11px] font-extrabold text-brand"
+                      >
+                        {t("أضف الصنف المجاني للسلة وطبّق")}
+                      </button>
+                    ) : null}
                   </span>
                 </label>
               );

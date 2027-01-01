@@ -124,7 +124,13 @@ export type LoyaltyDashboard = {
     freezeShieldsCount?: number | null;
     currentMultiplier?: number | null;
     currentWindowDeadlineUtc?: string | null;
-    nextMilestone: { requiredStreak: number; ordersRemaining: number; bonusPoints: number } | null;
+    nextMilestone: {
+      requiredStreak: number;
+      ordersRemaining: number;
+      bonusPoints: number;
+      /** Sent once the API exposes the milestone's shield; absent today. */
+      grantFreezeShield?: boolean | null;
+    } | null;
   } | null;
   recentTransactions: LoyaltyTransaction[];
 };
@@ -286,7 +292,10 @@ export type VoucherCheckInput = {
   now?: number;
 };
 
-export type VoucherCheck = { ok: true } | { ok: false; reason: string; code: string };
+export type VoucherCheck =
+  | { ok: true }
+  /** shortfall: how much more the basket needs before a minimum-order voucher applies */
+  | { ok: false; reason: string; code: string; shortfall?: number };
 
 /** The guide's §4.4 pre-flight checklist, in the same order. */
 export function checkVoucherEligibility(input: VoucherCheckInput): VoucherCheck {
@@ -301,7 +310,12 @@ export function checkVoucherEligibility(input: VoucherCheckInput): VoucherCheck 
     return { ok: false, code: "Loyalty.CouponStackingNotAllowed", reason: ERROR_MESSAGES["Loyalty.CouponStackingNotAllowed"] };
   }
   if (voucher.minOrderSubTotal != null && input.cartSubTotal < voucher.minOrderSubTotal) {
-    return { ok: false, code: "Loyalty.RewardMinOrderNotMet", reason: ERROR_MESSAGES["Loyalty.RewardMinOrderNotMet"] };
+    return {
+      ok: false,
+      code: "Loyalty.RewardMinOrderNotMet",
+      reason: ERROR_MESSAGES["Loyalty.RewardMinOrderNotMet"],
+      shortfall: voucher.minOrderSubTotal - input.cartSubTotal,
+    };
   }
   if (voucher.rewardType === "FreeMenuItem") {
     const present = input.cartItems.some(

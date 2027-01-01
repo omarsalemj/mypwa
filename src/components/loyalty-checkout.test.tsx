@@ -70,11 +70,23 @@ describe("LoyaltyCheckout", () => {
     expect(setRedemption).toHaveBeenCalledWith("v1");
   });
 
-  it("disables an ineligible voucher and says why", async () => {
+  it("disables an ineligible voucher and names the amount still needed", async () => {
     vouchers = [voucher({ minOrderSubTotal: 300 })];
     render(<LoyaltyCheckout delivery />);
     expect(await screen.findByRole("radio")).toBeDisabled();
-    expect(screen.getByText("الطلب أقل من الحد الأدنى للقسيمة دي")).toBeInTheDocument();
+    // 300 minimum against a 150 basket
+    expect(screen.getByText("باقي 150 جنيه للحد الأدنى")).toBeInTheDocument();
+  });
+
+  it("drops the free item into the basket and applies its voucher in one tap", async () => {
+    const addItem = vi.fn();
+    const product = { id: "m9", price: 60, sizes: [{ id: "s9", label: "وسط" }] };
+    Object.assign(ctx, { addItem, productById: () => product });
+    vouchers = [voucher({ rewardType: "FreeMenuItem", menuItemId: "m9", itemSizeId: "s9" })];
+    render(<LoyaltyCheckout delivery />);
+    fireEvent.click(await screen.findByRole("button", { name: "أضف الصنف المجاني للسلة وطبّق" }));
+    expect(addItem).toHaveBeenCalledWith("m9", { price: 60, size: "وسط" }, product);
+    expect(setRedemption).toHaveBeenCalledWith("v1");
   });
 
   it("free delivery voucher is disabled for pickup", async () => {
